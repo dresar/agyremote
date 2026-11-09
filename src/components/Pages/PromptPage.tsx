@@ -8,7 +8,7 @@ import { SlashCommandsMenu } from './SlashCommandsMenu.tsx';
 import { IdeLeftSidebar } from './IdeLeftSidebar.tsx';
 import { CodeViewerPanel } from './CodeViewerPanel.tsx';
 import { GoogleAvatar } from '../Common/GoogleAvatar.tsx';
-import { AgentExecutionView } from './AgentExecutionView.tsx';
+import { ActivityTimeline } from './ActivityTimeline.tsx';
 import { fetchConversationTranscript, type ExecutionStep, type FileChangeDetail } from '../../services/transcript.ts';
 import { MarkdownMessageView } from './MarkdownMessageView.tsx';
 import { TurnFileChanges } from './TurnFileChanges.tsx';
@@ -771,9 +771,6 @@ export const PromptPage: React.FC<PromptPageProps> = ({
 
             {messages.map((m) => {
               const mSteps = m.steps || [];
-              const explored = countExplored(mSteps);
-              const ran = countCommands(mSteps);
-              const edited = countEdited(mSteps);
 
               return (
                 <div
@@ -781,13 +778,13 @@ export const PromptPage: React.FC<PromptPageProps> = ({
                   className={`flex flex-col ${m.sender === 'user' ? 'items-end' : 'items-start'}`}
                 >
                   {m.sender === 'user' ? (
-                    <div className="max-w-[85%] md:max-w-[70%] p-3.5 rounded-2xl bg-[#1d1f2b] border border-[#2b2e40] text-zinc-100 text-xs leading-relaxed shadow-lg">
+                    <div className="max-w-[85%] md:max-w-[70%] p-3.5 rounded-2xl bg-[#1d1f2b] border border-[#2b2e40] text-zinc-100 text-xs leading-relaxed shadow-lg break-words">
                       <div className="whitespace-pre-wrap">{m.content}</div>
                     </div>
                   ) : (
-                    <div className="w-full space-y-2 max-w-[95%] lg:max-w-[90%]">
+                    <div className="w-full space-y-2 max-w-[95%] lg:max-w-[90%] overflow-hidden">
                       {(mSteps.length > 0 || m.thinking || m.duration) && (
-                        <AgentExecutionView
+                        <ActivityTimeline
                           duration={m.duration || '1s'}
                           thinking={m.thinking}
                           steps={mSteps}
@@ -795,8 +792,10 @@ export const PromptPage: React.FC<PromptPageProps> = ({
                       )}
 
                       {m.content && (
-                        <div className="card p-4 text-xs leading-relaxed text-zinc-200 shadow-xl rounded-2xl border-[#232535] bg-[#14151f]">
-                          <MarkdownMessageView content={m.content} />
+                        <div className="card p-4 text-xs leading-relaxed text-zinc-200 shadow-xl rounded-2xl border-[#232535] bg-[#14151f] w-full overflow-hidden">
+                          <div className="max-w-full overflow-x-auto">
+                            <MarkdownMessageView content={m.content} />
+                          </div>
 
                           {m.fileChanges && m.fileChanges.length > 0 ? (
                             <TurnFileChanges
@@ -847,16 +846,18 @@ export const PromptPage: React.FC<PromptPageProps> = ({
             })}
 
             {isStreaming && (
-              <div className="space-y-2 max-w-[95%] w-full">
-                <AgentExecutionView
+              <div className="space-y-2 max-w-[95%] lg:max-w-[90%] w-full overflow-hidden">
+                <ActivityTimeline
                   duration={`${elapsedSeconds}s`}
                   steps={currentSteps}
                   isLive={true}
                 />
 
                 {streamingDelta && (
-                  <div className="card p-4 text-xs leading-relaxed text-zinc-100 shadow-xl rounded-2xl border-[#232535] bg-[#14151f]">
-                    <div className="whitespace-pre-wrap">{streamingDelta}</div>
+                  <div className="card p-4 text-xs leading-relaxed text-zinc-100 shadow-xl rounded-2xl border-[#232535] bg-[#14151f] w-full overflow-hidden">
+                    <div className="max-w-full overflow-x-auto">
+                      <MarkdownMessageView content={streamingDelta} />
+                    </div>
                   </div>
                 )}
               </div>

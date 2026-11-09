@@ -1,40 +1,51 @@
-# CONTEXT: Perbaikan Model Selector & Real Quota Display di AgyRemote
+# CONTEXT: Modern Antigravity Activity Feed & Activity Timeline for AgyRemote
 
-## 1. Root Cause Masalah
-1. **Model Non-Eksis (Laguna S 2.1, Stepfun, dll.)**:
-   - Di frontend (`src/components/Pages/ModelUsagePopover.tsx` & `src/components/Sheets/ModelSelectorSheet.tsx`), daftar `AVAILABLE_MODELS` di-hardcode dengan model fiktif/tidak resmi (`stepfun-3.7-flash`, `laguna-s-2.1`, `gpt-4o-mini`, `claude-haiku-5.5`).
-   - Di Antigravity CLI resmi (`agy models`), model yang valid dan didukung adalah:
-     - `gemini-3.8-flash-high` -> "Gemini 3.8 Flash (High)" [Default]
-     - `gemini-3.8-flash-medium` -> "Gemini 3.8 Flash (Medium)"
-     - `gemini-3.8-flash-low` -> "Gemini 3.8 Flash (Low)"
-     - `claude-sonnet-4-6` -> "Claude Sonnet 4.6 (Thinking)"
-     - `claude-opus-4-6-thinking` -> "Claude Opus 4.6 (Thinking)"
-     - `gpt-oss-120b-medium` -> "GPT-OSS 120B (Medium)"
-     *(Note: fallback legacy ID `gemini-3.8-flash` tetap dapat dimetakan ke `gemini-3.8-flash-high`).*
+## 1. Visi & Tujuan
+Mengubah tampilan percakapan AgyRemote dari aplikasi chat biasa menjadi pengalaman AI Agent Antigravity yang modern, interaktif, bersih, dan profesional sesuai referensi Activity Feed Antigravity IDE.
 
-2. **Usage Hardcoded / Fallback**:
-   - Di `src/components/Pages/ModelUsagePopover.tsx`, ketika fetch belum selesai atau null, terdapat fallback:
-     ```ts
-     const geminiWeeklyLeft = usage?.gemini?.weeklyPercentLeft ?? 20;
-     const geminiWeeklyReset = usage?.gemini?.weeklyReset || '3d 7h';
-     const gemini5hLeft = usage?.gemini?.fiveHourPercentLeft ?? 91;
-     const gemini5hReset = usage?.gemini?.fiveHourReset || '4h 32m';
-     ```
-   - Padahal API backend `/api/workers/:id/usage` mengembalikan kuota nyata dari worker (`weeklyPercentLeft`, `fiveHourPercentLeft`, `weeklyReset`, `fiveHourReset`).
-   - Tampilan harus menampilkan loading skeleton / indikator jika sedang fetch, dan menampilkan data asli hasil API tanpa angka palsu 20% / 91%.
+## 2. Kontrak Event Real dari Backend (SSE & Transcript)
+Event yang benar-benar diterima frontend:
+- **SSE Stream (`/api/workers/:id/prompt`)**:
+  - `start`: `{ type: "start", worker: string }`
+  - `text_delta`: `{ type: "text_delta", text: string }`
+  - `tool_status`:
+    - `name`: nama tool (`run_command`, `read_file`, `edit_file`, `write_file`, dll.)
+    - `state`: status langkah (`RUNNING`, `DONE`, `ERROR`)
+    - `path`: target path file (jika ada)
+    - `action`: `modified` | `created` | `read` | `command` | `tool`
+    - `detail`: detail perintah atau path
+    - `output`: terminal output stdout/stderr atau error message
+  - `file_change`: `{ type: "file_change", file: { path: string, action: string, name: string } }`
+  - `result`: `{ type: "result", status: string, summary: string, conversation_id: string }`
+  - `error`: `{ type: "error", message: string }`
+- **Transcript Parser (`src/services/transcript.ts`)**:
+  - `EnrichedTurn`: `userPrompt`, `agentResponse`, `duration`, `thinking`, `steps` (`ExecutionStep`: `name`, `command`, `summary`, `path`, `action`, `state`, `output`, `cwd`), `fileChanges`.
 
-3. **Backend Quota**:
-   - Backend `internal/workers/workers.go` fungsi `GetUsage` menghitung estimasi kuota dari database percakapan worker di `.gemini/antigravity-cli/conversations/`.
-   - Pastikan backend dan frontend sinkron dengan kontrak data `WorkerUsage`.
+## 3. Komponen Baru Modular di `src/components/Pages/`:
+Buat sub-komponen modern:
+1. `src/components/Pages/ActivityTimeline.tsx`:
+   - Menampung timeline aktivitas turn (collapsible summary: e.g. "Worked for 1m" / "Thinking & executing 6 steps").
+   - Status badge: Working (running pulse), Thinking, Reading file, Running command, Editing file, Completed, Failed.
+2. `src/components/Pages/ActivityItem.tsx`:
+   - Menampilkan satu langkah eksekusi ringkas (indentasi rapi, ikon Lucide modern: Terminal, FileText, Edit3, Search, CheckCircle2, Loader2).
+   - Label ringkas: e.g. "Run `npm test`", "Read `src/App.tsx`", "Edit `PromptPage.tsx`".
+   - Dapat diklik untuk membuka modal / panel detail drawer jika memiliki output command atau detail path.
+3. `src/components/Pages/ToolExecutionDetailsModal.tsx`:
+   - Dialog / Panel detail untuk melihat full command, execution state, scrollable terminal output font monospace dengan styling terminal gelap, copy output button.
 
-## 2. File Ownership
-- **AGY04 (Frontend)** di `/opt/data/home/agyremote-worktree-agy04`:
-  - `src/components/Pages/ModelUsagePopover.tsx`:
-    - Ganti `AVAILABLE_MODELS` dengan 6 model resmi Antigravity.
-    - Hapus fallback dummy 20% / 91%, gunakan real percentage dari `usage` atau indikator `-` / loading jika data belum ada.
-  - `src/components/Sheets/ModelSelectorSheet.tsx`:
-    - Samakan `AVAILABLE_MODELS` dengan 6 model resmi Antigravity.
-  - `src/components/Pages/PromptPage.tsx`:
-    - Pastikan default initial model adalah `gemini-3.8-flash-high` (atau id model resmi pertama).
-  - Standar: **NOKOMEN** (Zero comments di kode).
-  - Jalankan build: `npm run build:frontend`.
+## 4. Integrasi di `src/components/Pages/PromptPage.tsx`:
+- Render pesan pengguna dalam bubble sederhana dan elegan.
+- Di bawah pesan pengguna, jika ada `turn.steps` atau aktivitas streaming yang sedang berjalan (`currentSteps`), tampilkan `ActivityTimeline`.
+- Saat streaming berlangsung:
+  - Tampilkan status agent secara halus (e.g. "Running command: ...", "Reading ...").
+  - Langkah baru muncul secara bertahap tanpa page flicker.
+- Jawaban final (`agentResponse`) ditampilkan bersih terpisah di bawah activity feed menggunakan `MarkdownMessageView`.
+- Saat berpindah conversation / load transcript, riwayat aktivitas sebelumnya (`turn.steps`) tetap dapat dibuka dan di-expand/collapse.
+- Layout responsive mobile: drawer aman, timeline bebas horizontal scrollbar liar, monospace terminal output scrollable di dalam containernya.
+- Pertahankan seluruh fungsi yang sudah berjalan (model selector, enhance prompt, workspace metadata, stop streaming, clear chat, code viewer right panel).
+
+## 5. Standar Kode
+- **NOKOMEN**: Dilarang menggunakan komentar dalam kode TS/TSX.
+- **Minimalist Senior UI**: Dark theme, accent blue `#3b82f6` / `#2563eb`, border `#272938`, bg `#12131a`, typography rapi.
+- Verifikasi build: `npm run build:frontend`.
+- Commit rapi di branch `work/agy04-activity-feed`.

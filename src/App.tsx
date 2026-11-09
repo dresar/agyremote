@@ -8,14 +8,19 @@ import { LogsTab } from './components/Tabs/LogsTab.tsx';
 import { SettingsTab } from './components/Tabs/SettingsTab.tsx';
 import { PromptPage } from './components/Pages/PromptPage.tsx';
 import { WorkerWorkspacePage } from './components/Pages/WorkerWorkspacePage.tsx';
+import { SkillPage } from './components/Pages/SkillPage.tsx';
+import { SkillEditorPage } from './components/Pages/SkillEditorPage.tsx';
+import { RulesPage } from './components/Pages/RulesPage.tsx';
+import { RulesEditorPage } from './components/Pages/RulesEditorPage.tsx';
 import { MinimalWorkerModal } from './components/Sheets/MinimalWorkerModal.tsx';
 import { ModelSelectorSheet } from './components/Sheets/ModelSelectorSheet.tsx';
 import { UsageSheet } from './components/Sheets/UsageSheet.tsx';
 import { AccountSheet } from './components/Sheets/AccountSheet.tsx';
-import { SkillManagerModal } from './components/Settings/SkillManagerModal.tsx';
 import { fetchVitals, fetchWorkers, activateWorker, clearAuthToken, getAuthToken, validateAuthToken } from './services/api.ts';
 import { LoginGate } from './components/Common/LoginGate.tsx';
 import type { TabType, WorkerProfile, SystemVitals, ConversationItem, WorkspaceFolder } from './types/telemetry.ts';
+
+type AppRouteType = 'tab' | 'skills' | 'skill_editor' | 'rules' | 'rules_editor';
 
 function toSlug(text: string): string {
   return text
@@ -33,6 +38,10 @@ function updateSlugUrl(path: string) {
 
 export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TabType>('overview');
+  const [currentRoute, setCurrentRoute] = useState<AppRouteType>('tab');
+  const [activeSkillName, setActiveSkillName] = useState<string | undefined>(undefined);
+  const [activeRuleScope, setActiveRuleScope] = useState<string | undefined>(undefined);
+
   const [vitals, setVitals] = useState<SystemVitals | null>(null);
   const [workers, setWorkers] = useState<WorkerProfile[]>([]);
   const [loadingVitals, setLoadingVitals] = useState(false);
@@ -51,9 +60,6 @@ export const App: React.FC = () => {
   const [isAccountSheetOpen, setIsAccountSheetOpen] = useState(false);
   const [globalModel, setGlobalModel] = useState('gemini-3.8-flash-high');
   const [isTabBarVisible, setIsTabBarVisible] = useState(true);
-
-  const [isSkillModalOpen, setIsSkillModalOpen] = useState(false);
-  const [skillModalWorker, setSkillModalWorker] = useState<string | undefined>(undefined);
 
   const [authState, setAuthState] = useState<'checking' | 'locked' | 'open'>('checking');
 
@@ -81,11 +87,6 @@ export const App: React.FC = () => {
     setAuthState('locked');
   };
 
-  const handleOpenSkillManager = (workerId?: string) => {
-    setSkillModalWorker(workerId);
-    setIsSkillModalOpen(true);
-  };
-
   const loadData = async () => {
     setLoadingVitals(true);
     setLoadingWorkers(true);
@@ -103,12 +104,18 @@ export const App: React.FC = () => {
     }
   };
 
+  const navigateTo = (path: string) => {
+    updateSlugUrl(path);
+    syncFromUrl(workers);
+  };
+
   const syncFromUrl = (currentWorkers: WorkerProfile[] = workers) => {
     if (typeof window === 'undefined') return;
     const path = window.location.pathname;
     const parts = path.split('/').filter(Boolean);
 
     if (parts.length === 0 || parts[0] === 'overview') {
+      setCurrentRoute('tab');
       setActiveTab('overview');
       setWorkspaceWorker(null);
       setPromptingWorker(null);
@@ -116,7 +123,36 @@ export const App: React.FC = () => {
       return;
     }
 
+    if (parts[0] === 'skills') {
+      setWorkspaceWorker(null);
+      setPromptingWorker(null);
+      setIsTabBarVisible(true);
+      if (parts[1]) {
+        setActiveSkillName(decodeURIComponent(parts[1]));
+        setCurrentRoute('skill_editor');
+      } else {
+        setActiveSkillName(undefined);
+        setCurrentRoute('skills');
+      }
+      return;
+    }
+
+    if (parts[0] === 'rules') {
+      setWorkspaceWorker(null);
+      setPromptingWorker(null);
+      setIsTabBarVisible(true);
+      if (parts[1]) {
+        setActiveRuleScope(decodeURIComponent(parts[1]));
+        setCurrentRoute('rules_editor');
+      } else {
+        setActiveRuleScope(undefined);
+        setCurrentRoute('rules');
+      }
+      return;
+    }
+
     if (parts[0] === 'workers') {
+      setCurrentRoute('tab');
       setActiveTab('workers');
       setWorkspaceWorker(null);
       setPromptingWorker(null);
@@ -136,6 +172,7 @@ export const App: React.FC = () => {
         cpuPercent: 0,
         turnCount: 0
       };
+      setCurrentRoute('tab');
       setActiveTab('workers');
       setWorkspaceWorker(w);
       setPromptingWorker(null);
@@ -158,6 +195,7 @@ export const App: React.FC = () => {
       const folderSlug = parts[2] || undefined;
       const convId = parts[3] || undefined;
 
+      setCurrentRoute('tab');
       setPromptingWorker(w);
       setWorkspaceWorker(w);
       if (folderSlug) {
@@ -186,6 +224,7 @@ export const App: React.FC = () => {
     }
 
     if (parts[0] === 'discuss') {
+      setCurrentRoute('tab');
       setActiveTab('overview');
       setWorkspaceWorker(null);
       setPromptingWorker(null);
@@ -195,6 +234,7 @@ export const App: React.FC = () => {
     }
 
     if (parts[0] === 'logs' || parts[0] === 'transcripts' || parts[0] === 'console') {
+      setCurrentRoute('tab');
       setActiveTab('logs');
       setWorkspaceWorker(null);
       setPromptingWorker(null);
@@ -203,6 +243,7 @@ export const App: React.FC = () => {
     }
 
     if (parts[0] === 'settings') {
+      setCurrentRoute('tab');
       setActiveTab('settings');
       setWorkspaceWorker(null);
       setPromptingWorker(null);
@@ -304,6 +345,18 @@ export const App: React.FC = () => {
     if (workspaceWorker) {
       return `${workspaceWorker.id.toUpperCase()} • Workspace & Chat`;
     }
+    if (currentRoute === 'skills') {
+      return 'Manajemen Skill';
+    }
+    if (currentRoute === 'skill_editor') {
+      return activeSkillName === 'new' ? 'Tambah Skill' : `Skill: ${activeSkillName}`;
+    }
+    if (currentRoute === 'rules') {
+      return 'Daftar Rules';
+    }
+    if (currentRoute === 'rules_editor') {
+      return activeRuleScope === 'global' ? 'Global Rules' : 'Project Rules';
+    }
     switch (activeTab) {
       case 'overview':
         return 'Overview';
@@ -320,7 +373,11 @@ export const App: React.FC = () => {
     }
   };
 
-  const canGoBack = !!promptingWorker || !!workspaceWorker || activeTab !== 'overview';
+  const canGoBack =
+    !!promptingWorker ||
+    !!workspaceWorker ||
+    currentRoute !== 'tab' ||
+    activeTab !== 'overview';
 
   const handleHeaderBack = () => {
     if (promptingWorker) {
@@ -330,13 +387,21 @@ export const App: React.FC = () => {
       setActiveConversation(null);
       setActiveFolder(null);
       setIsTabBarVisible(true);
-      updateSlugUrl(`/worker/${prevWorker.id}`);
+      navigateTo(`/worker/${prevWorker.id}`);
     } else if (workspaceWorker) {
       setWorkspaceWorker(null);
-      updateSlugUrl('/workers');
+      navigateTo('/workers');
+    } else if (currentRoute === 'skill_editor') {
+      navigateTo('/skills');
+    } else if (currentRoute === 'skills') {
+      navigateTo('/overview');
+    } else if (currentRoute === 'rules_editor') {
+      navigateTo('/rules');
+    } else if (currentRoute === 'rules') {
+      navigateTo('/overview');
     } else if (activeTab !== 'overview') {
       setActiveTab('overview');
-      updateSlugUrl('/overview');
+      navigateTo('/overview');
     }
   };
 
@@ -352,7 +417,7 @@ export const App: React.FC = () => {
     return (
       <div className="min-h-screen bg-[#0c0d0e] text-[#f4f4f5] flex flex-col items-center justify-center gap-3">
         <Loader2 className="w-6 h-6 text-emerald-400 animate-spin" />
-        <p className="text-xs text-zinc-500">Memeriksa sesi</p>
+        <p className="text-xs text-zinc-500 font-mono">Memeriksa sesi</p>
       </div>
     );
   }
@@ -373,7 +438,7 @@ export const App: React.FC = () => {
         className={`w-full ${
           isFullScreenChat
             ? 'max-w-none h-full max-h-[100dvh] overflow-hidden'
-            : 'max-w-md md:max-w-3xl lg:max-w-5xl xl:max-w-6xl min-w-[360px] mx-auto min-h-screen pb-20 overflow-x-hidden'
+            : 'max-w-md md:max-w-3xl lg:max-w-5xl xl:max-w-6xl min-w-[320px] mx-auto min-h-screen pb-20 overflow-x-hidden'
         } flex flex-col relative`}
       >
         {!promptingWorker && (
@@ -384,12 +449,14 @@ export const App: React.FC = () => {
             onOpenModelSelector={() => setIsModelSheetOpen(true)}
             onOpenUsage={() => setIsUsageSheetOpen(true)}
             onOpenAccount={() => setIsAccountSheetOpen(true)}
+            onOpenSkills={() => navigateTo('/skills')}
+            onOpenRules={() => navigateTo('/rules')}
             onOpenSettings={() => {
               setPromptingWorker(null);
               setWorkspaceWorker(null);
               setIsTabBarVisible(true);
               setActiveTab('settings');
-              updateSlugUrl('/settings');
+              navigateTo('/settings');
             }}
             onToggleTabBar={() => setIsTabBarVisible((prev) => !prev)}
             isTabBarVisible={showBottomNav}
@@ -404,7 +471,7 @@ export const App: React.FC = () => {
           className={`w-full ${
             isFullScreenChat
               ? 'flex-1 flex flex-col min-h-0 overflow-hidden px-0 pt-0 pb-0'
-              : 'px-3 pt-2.5 flex-1 transition-opacity duration-150 motion-reduce:transition-none'
+              : 'px-2.5 sm:px-4 pt-2.5 flex-1 transition-opacity duration-150 motion-reduce:transition-none'
           }`}
         >
           {promptingWorker ? (
@@ -418,6 +485,7 @@ export const App: React.FC = () => {
                 setWorkspaceWorker(null);
                 setIsTabBarVisible(true);
                 setActiveTab('settings');
+                navigateTo('/settings');
               }}
               initialPrompt={initialPromptForPage}
               initialConversationId={activeConversation?.id}
@@ -454,6 +522,28 @@ export const App: React.FC = () => {
               onOpenUsage={() => setIsUsageSheetOpen(true)}
               onRefreshWorkers={loadData}
             />
+          ) : currentRoute === 'skills' ? (
+            <SkillPage
+              onBack={() => navigateTo('/overview')}
+              onNavigate={(path) => navigateTo(path)}
+            />
+          ) : currentRoute === 'skill_editor' ? (
+            <SkillEditorPage
+              skillName={activeSkillName}
+              onBack={() => navigateTo('/skills')}
+              onSaved={() => navigateTo('/skills')}
+            />
+          ) : currentRoute === 'rules' ? (
+            <RulesPage
+              onBack={() => navigateTo('/overview')}
+              onNavigate={(path) => navigateTo(path)}
+            />
+          ) : currentRoute === 'rules_editor' ? (
+            <RulesEditorPage
+              scope={activeRuleScope}
+              onBack={() => navigateTo('/rules')}
+              onSaved={() => navigateTo('/rules')}
+            />
           ) : (
             <>
               {activeTab === 'overview' && (
@@ -467,9 +557,10 @@ export const App: React.FC = () => {
                   onLaunchPrompt={handleOpenWorkerWorkspace}
                   onNavigateToWorkers={() => {
                     setActiveTab('workers');
-                    updateSlugUrl('/workers');
+                    navigateTo('/workers');
                   }}
-                  onOpenSkillManager={handleOpenSkillManager}
+                  onOpenSkills={() => navigateTo('/skills')}
+                  onOpenRules={() => navigateTo('/rules')}
                 />
               )}
 
@@ -496,7 +587,8 @@ export const App: React.FC = () => {
                 <SettingsTab
                   workers={workers}
                   onRefreshWorkers={loadData}
-                  onOpenSkillManager={() => handleOpenSkillManager()}
+                  onOpenSkills={() => navigateTo('/skills')}
+                  onOpenRules={() => navigateTo('/rules')}
                   onLogout={handleLogout}
                 />
               )}
@@ -512,7 +604,7 @@ export const App: React.FC = () => {
               setWorkspaceWorker(null);
               setIsTabBarVisible(true);
               setActiveTab(tab);
-              updateSlugUrl(`/${tab}`);
+              navigateTo(`/${tab}`);
             }}
           />
         )}
@@ -548,15 +640,6 @@ export const App: React.FC = () => {
           onClose={() => setIsAccountSheetOpen(false)}
           workers={workers}
           onWorkerUpdated={() => loadData()}
-        />
-
-        <SkillManagerModal
-          isOpen={isSkillModalOpen}
-          onClose={() => {
-            setIsSkillModalOpen(false);
-            setSkillModalWorker(undefined);
-          }}
-          initialWorkerId={skillModalWorker}
         />
       </div>
     </div>

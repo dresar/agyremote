@@ -8,6 +8,7 @@ import { SlashCommandsMenu } from './SlashCommandsMenu.tsx';
 import { IdeLeftSidebar } from './IdeLeftSidebar.tsx';
 import { CodeViewerPanel } from './CodeViewerPanel.tsx';
 import { GoogleAvatar } from '../Common/GoogleAvatar.tsx';
+import { AGYAgentVisual, type AGYAgentState } from '../Common/AGYAgentVisual.tsx';
 import { ActivityTimeline } from './ActivityTimeline.tsx';
 import { fetchConversationTranscript, type ExecutionStep, type FileChangeDetail } from '../../services/transcript.ts';
 import { MarkdownMessageView } from './MarkdownMessageView.tsx';
@@ -602,6 +603,33 @@ export const PromptPage: React.FC<PromptPageProps> = ({
   const countEdited = (steps: ExecutionStep[]) =>
     steps.filter((s) => ['edit_file', 'write_file', 'create_file', 'patch'].some((k) => s.name.toLowerCase().includes(k))).length;
 
+  const getAgentVisualState = (): AGYAgentState => {
+    if (isStreaming) {
+      if (currentSteps.length > 0 && currentSteps[currentSteps.length - 1].state === 'RUNNING') {
+        const step = currentSteps[currentSteps.length - 1];
+        if (['run_command', 'exec', 'bash', 'cmd', 'terminal'].some((k) => step.name.toLowerCase().includes(k))) {
+          return 'tool_executing';
+        }
+        return 'working';
+      }
+      if (streamingDelta && streamingDelta.length > 0) {
+        return 'thinking';
+      }
+      return 'working';
+    }
+    if (!worker.daemonActive) {
+      return 'offline';
+    }
+    const lastMsg = messages[messages.length - 1];
+    if (lastMsg && lastMsg.sender === 'agent') {
+      if (lastMsg.content.includes('Error:') || lastMsg.content.includes('failed:')) {
+        return 'failed';
+      }
+      return 'completed';
+    }
+    return 'online';
+  };
+
   return (
     <div className="w-full flex flex-row flex-1 h-full min-h-0 overflow-hidden bg-[#0a0b10] relative select-none">
       <IdeLeftSidebar
@@ -635,7 +663,8 @@ export const PromptPage: React.FC<PromptPageProps> = ({
               </button>
             )}
 
-            <div className="hidden sm:flex items-center gap-1.5 truncate text-[11px] font-mono">
+            <div className="hidden sm:flex items-center gap-2 truncate text-[11px] font-mono">
+              <AGYAgentVisual state={getAgentVisualState()} size="sm" />
               <Folder className="w-3.5 h-3.5 text-blue-400 shrink-0" />
               <span className="font-semibold text-zinc-300 truncate">
                 {activeFolder || 'AgyRemoteTele'}
@@ -647,10 +676,10 @@ export const PromptPage: React.FC<PromptPageProps> = ({
             </div>
 
             <div className="flex sm:hidden items-center gap-1.5 truncate text-xs">
+              <AGYAgentVisual state={getAgentVisualState()} size="sm" />
               <span className="font-bold text-zinc-100 uppercase truncate">
                 {worker.id} • {activeTitle || 'Remote Task'}
               </span>
-              <span className={`w-2 h-2 rounded-full shrink-0 ${worker.daemonActive ? 'bg-emerald-400 animate-pulse' : 'bg-emerald-500'}`} />
             </div>
           </div>
 

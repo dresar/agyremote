@@ -5,25 +5,29 @@ Dashboard kendali jarak jauh Antigravity & editor IDE terintegrasi.
 ## Struktur Repositori & Navigasi Slug
 - **Frontend**: `/opt/data/home/agyremote` (React 18 + Vite + Tailwind CSS + TypeScript)
   - `soul.md`: File identitas & arsitektur komprehensif AI Brain (konteks VPS, klaster AGY01-AGY15, multi-provider, direktori proyek).
-  - `src/App.tsx`: Router URL slug berbasis HTML5 History API (`/overview`, `/workers`, `/worker/:id`, `/chat/:id/:folder/:cid`, `/logs`, `/settings`). Redirect otomatis slug lama `/discuss` ke `/overview`.
-  - `src/components/Pages/PromptPage.tsx`: Halaman utama eksekusi chat & prompt AGY Remote (action badges real-time dropdown: Worked for Xs, Ran commands, code block stdout, auto-load conversation by folder slug).
-  - `src/components/Pages/MarkdownMessageView.tsx`: Renderer pesan Markdown AI terstruktur (code block dengan salin kode, heading rapi, list item, tanpa asterisk mentah).
-  - `src/components/Pages/TurnFileChanges.tsx`: Komponen ringkasan perubahan berkas per-turn dinamis (collapsible badge `X files changed +A -B`, list berkas M* / +, klik berkas langsung buka editor preview).
-  - `src/components/Pages/CodeViewerPanel.tsx`: Panel pratinjau kode & editor kanan (nama berkas bersih tanpa path panjang, menu titik tiga untuk Salin Path & Salin Konten).
-  - `src/components/Pages/ProjectMetadataModal.tsx`: Modal metadata folder proyek (terintegrasi API Go `/api/project/meta`).
-  - `src/components/Pages/WorkerWorkspacePage.tsx`: Workspace worker & daftar berkas (pembuat folder otomatis dengan slug unik `safeSlug`, kontrol daya minimalis).
-  - `src/components/Pages/ModelUsagePopover.tsx`: Popover kuota & seleksi model aktif.
-  - `src/components/Tabs/OverviewTab.tsx`: Tab ringkasan kluster & sub-task aktif dengan indikator kotak kecil kedip hijau emerald (`w-1.5 h-1.5 rounded-[2px] animate-pulse`), tombol akses cepat Skill & Chat.
-  - `src/components/Tabs/SettingsTab.tsx`: Tab pengaturan sistem, kontrol daya worker (1-2 kata per `simpel-text`), kartu Manajemen Skill.
-  - `src/components/Settings/SkillManagerModal.tsx`: Modal manajemen skill modular (Daftar, Buat custom, NPX/Git install, Unggah file, seleksi target worker AGY01-AGY15 atau Semua).
-  - `src/components/Settings/PromptEnhancerSettings.tsx`: Pengaturan multi-provider (ByNara, Gemini 47 keys pre-seeded, OpenAI, Custom), auto-rotasi, popover tooltip non-intrusif.
-  - `src/services/promptEnhancer.ts`: Layanan rotasi API key pool v3 (47 Gemini keys auto-merge, ByNara default), query chat AI via endpoint backend Go.
-  - `src/services/transcript.ts`: Parser turn transcript `.jsonl` untuk backfill langkah eksekusi, stdout, dan agregasi statistik perubahan baris file (+additions / -deletions).
+  - `src/App.tsx`: Router URL slug berbasis HTML5 History API (`/overview`, `/workers`, `/worker/:id`, `/chat/:id/:folder/:cid`, `/logs`, `/settings`, `/skills`, `/skills/:name`, `/rules`, `/rules/:scope`).
+  - `src/components/Common/AGYAgentVisual.tsx`: Emblem visual agen rounded-square animated SVG stroke & glowing core untuk 9 status riil (idle, thinking, working, tool_executing, waiting, completed, failed, stopped, offline).
+  - `src/components/Common/RemoteServerControl.tsx`: Kontrol On/Off daemon independen terpisah dari task processing.
+  - `src/components/Common/TaskProcessCard.tsx`: Ringkasan pemrosesan tugas collapsible tanpa duplikasi PID.
+  - `src/components/Common/WorkerMultiSelect.tsx`: Dropdown minimalis dengan checkbox & search pengganti deretan tombol worker.
+  - `src/components/Pages/SkillPage.tsx`: Halaman penuh daftar skill dengan filter worker, search, dan tombol tambah.
+  - `src/components/Pages/SkillEditorPage.tsx`: Markdown editor & live preview (desktop side-by-side, mobile tab) + 'Perbaiki AI' diff viewer sebelum & sesudah.
+  - `src/components/Pages/RulesPage.tsx`: Halaman penuh daftar rules (Global & Project).
+  - `src/components/Pages/RulesEditorPage.tsx`: Markdown editor rules dengan peringatan global & tombol 'Perbaiki AI'.
+  - `src/components/Pages/PromptPage.tsx`: Halaman utama eksekusi chat & prompt AGY Remote dengan AGYAgentVisual di header.
+  - `src/components/Pages/MarkdownMessageView.tsx`: Renderer pesan Markdown AI terstruktur.
+  - `src/components/Pages/TurnFileChanges.tsx`: Komponen ringkasan perubahan berkas per-turn dinamis.
+  - `src/components/Pages/CodeViewerPanel.tsx`: Panel pratinjau kode & editor kanan.
+  - `src/components/Pages/WorkerWorkspacePage.tsx`: Workspace worker & daftar berkas.
+  - `src/components/Tabs/OverviewTab.tsx`: Tab ringkasan kluster dengan integrasi TaskProcessCard dan tombol navigasi penuh Skill & Rules.
+  - `src/components/Tabs/SettingsTab.tsx`: Tab pengaturan sistem terintegrasi RemoteServerControl dan kartu Skill & Rules.
+  - `src/services/promptEnhancer.ts`: Layanan rotasi API key pool v3 dan chat AI.
+  - `src/services/transcript.ts`: Parser turn transcript `.jsonl`.
 - **Backend**: `/opt/data/home/agyremote-backend` (Golang Standalone Go 1.22 stdlib `net/http.ServeMux`)
   - `cmd/server/main.go`: Entrypoint server & HTTP routing.
   - `internal/workers/workers.go`: Worker management, SSE prompt streaming, file reader, quick folder creator, deteksi sub-task aktif via `/proc`, `POST /api/ai/chat`, `GET /api/project/meta`, dan ByNara multi-key pool di `POST /api/prompt/enhance`.
   - `internal/workers/skills.go`: Service manajemen skill multi-worker (list skill, deploy skill, delete skill, install git/npx, endpoints `/api/skills`).
-  - `internal/auth/bearer.go`: Bearer token auth (`REPLACE_WITH_LIVE_BEARER_TOKEN`) dengan proteksi prefix `/api/ai`, `/api/project`, dan `/api/skills`.
+  - `internal/auth/bearer.go`: Bearer token auth (`REPLACE_WITH_LIVE_BEARER_TOKEN`).
   - `internal/static/dist`: Embedded static assets dengan fallback SPA `serveSPAIndex`.
 
 ## Port & Jaringan
@@ -41,4 +45,4 @@ Dashboard kendali jarak jauh Antigravity & editor IDE terintegrasi.
 - **simpel-text**: Desain UI senior developer, teks 1-2 kata, tanpa paragraf deskripsi, popover ikon non-intrusif.
 - **NOKOMEN**: Dilarang menyertakan komentar dalam kode (Go, TS, TSX, CSS).
 - **Hemat Token**: Ikuti protokol wajib hemat token, gunakan line slicing dan pencarian simbol terarah.
-- **Responsif Mobile**: Layout 100% full-width pada mobile (360px-412px), drawer overlay.
+- **Responsif Mobile**: Layout 100% full-width pada mobile (320px-430px), drawer overlay.

@@ -1,51 +1,59 @@
-# CONTEXT: Modern Antigravity Activity Feed & Activity Timeline for AgyRemote
+# CONTEXT: AGYREMOTE COMPLETE REDESIGN & FULL-PAGE INTEGRATION
 
-## 1. Visi & Tujuan
-Mengubah tampilan percakapan AgyRemote dari aplikasi chat biasa menjadi pengalaman AI Agent Antigravity yang modern, interaktif, bersih, dan profesional sesuai referensi Activity Feed Antigravity IDE.
+## 1. Absolute Directives
+1. **MOBILE-FIRST PRIORITAS UTAMA**:
+   - Layout 100% responsif tanpa horizontal scroll liar di mobile (320px - 430px).
+   - Touch targets nyaman (min 44px tinggi atau padding cukup).
+   - Bottom composer tidak menutupi pesan terakhir (padding bottom chat area proporsional).
+   - Output terminal dan code block memiliki scroll horizontal terisolasi.
+2. **LABEL & TOMBOL SIMPEL**:
+   - Teks pendek & lugas: "Simpan", "Edit", "Hapus", "Buka Chat", "Stop", "Jalankan", "Perbaiki AI", "Preview", "Kembali", "Online", "Offline", "Sedang bekerja".
+   - Dilarang paragraf panjang pada tombol atau mengulang informasi sama.
+3. **NAVIGASI FULL PAGE ONLY (DILARANG MODAL UNTUK HALAMAN UTAMA)**:
+   - Chat (`/chat/:workerId/:folder/:cid`), Skill (`/skills`), Skill Detail & Editor (`/skills/:name`), Rules (`/rules`), Rules Editor (`/rules/:scope`), Worker (`/workers`, `/worker/:id`), Settings (`/settings`), Overview (`/overview`).
+   - Modal HANYA diizinkan untuk konfirmasi destruktif (misal: "Yakin hapus skill?").
+   - Ganti `SkillManagerModal` menjadi full page `/skills` dan sub-halaman `/skills/:name`.
+4. **AGY AGENT ACTIVITY PREVIEW (SVG ANIMATION)**:
+   - Buat komponen `src/components/Common/AGYAgentVisual.tsx`:
+     - Rounded square emblem dengan waveform/energy pulse di tengah, glowing core, dan halo ring.
+     - 9 visual states berbasis data aktual:
+       1. `idle` / `online`: biru santai, gentle breathing halo.
+       2. `thinking`: rotasi halus, core glow meningkat.
+       3. `working`: energy pulse aktif, waveform bergerak dinamis.
+       4. `tool_executing`: pulse tajam, aksen aktif.
+       5. `waiting`: aksen amber, tempo lambat.
+       6. `completed`: checkmark SVG, aksen hijau, tenang.
+       7. `failed`: alert icon, aksen merah, no persistent flashing.
+       8. `stopped`: aksen netral, stop symbol.
+       9. `offline`: redup tanpa animasi.
+     - Ringan, CSS keyframes + SVG stroke, patuhi `prefers-reduced-motion`.
+5. **REMOTE CONTROL SERVER KONTROL**:
+   - Kontrol On/Off Daemon (`POST /api/workers/{id}/daemon/start` dan `POST /api/workers/{id}/daemon/stop`).
+   - Terpisah tegas dari Pemrosesan Tugas.
+   - Status aktual dari `GET /api/workers/{id}/daemon/status`.
+6. **PEMROSESAN TUGAS (EXPANDABLE)**:
+   - Ringkasan bersih: "Pemrosesan Tugas" • "Sedang bekerja".
+   - Dapat di-expand untuk melihat aktivitas yang berjalan, waktu mulai, dan PID tunggal (PID tidak diulang-ulang).
+7. **SKILL & RULES MANAGEMENT**:
+   - Skill Editor Markdown dengan live preview (Desktop: side-by-side, Mobile: tab switch Editor/Preview).
+   - "Perbaiki AI" via `POST /api/prompt/enhance` (ByNara/Gemini pool bawaan backend). Tampilkan perbandingan diff sebelum & sesudah dengan tombol "Terapkan" dan "Tolak".
+   - Rules Editor: kelola rules (Global & Project) via Markdown.
+8. **TARGET WORKER SELECTOR**:
+   - Ganti baris tombol horizontal AGY01-AGY15 dengan Dropdown Multi-Select yang minimalis: checkbox, search, "Semua Worker" / "X Worker dipilih".
+9. **STANDAR NOKOMEN**:
+   - Dilarang membuat komentar dalam kode TS/TSX.
 
-## 2. Kontrak Event Real dari Backend (SSE & Transcript)
-Event yang benar-benar diterima frontend:
-- **SSE Stream (`/api/workers/:id/prompt`)**:
-  - `start`: `{ type: "start", worker: string }`
-  - `text_delta`: `{ type: "text_delta", text: string }`
-  - `tool_status`:
-    - `name`: nama tool (`run_command`, `read_file`, `edit_file`, `write_file`, dll.)
-    - `state`: status langkah (`RUNNING`, `DONE`, `ERROR`)
-    - `path`: target path file (jika ada)
-    - `action`: `modified` | `created` | `read` | `command` | `tool`
-    - `detail`: detail perintah atau path
-    - `output`: terminal output stdout/stderr atau error message
-  - `file_change`: `{ type: "file_change", file: { path: string, action: string, name: string } }`
-  - `result`: `{ type: "result", status: string, summary: string, conversation_id: string }`
-  - `error`: `{ type: "error", message: string }`
-- **Transcript Parser (`src/services/transcript.ts`)**:
-  - `EnrichedTurn`: `userPrompt`, `agentResponse`, `duration`, `thinking`, `steps` (`ExecutionStep`: `name`, `command`, `summary`, `path`, `action`, `state`, `output`, `cwd`), `fileChanges`.
-
-## 3. Komponen Baru Modular di `src/components/Pages/`:
-Buat sub-komponen modern:
-1. `src/components/Pages/ActivityTimeline.tsx`:
-   - Menampung timeline aktivitas turn (collapsible summary: e.g. "Worked for 1m" / "Thinking & executing 6 steps").
-   - Status badge: Working (running pulse), Thinking, Reading file, Running command, Editing file, Completed, Failed.
-2. `src/components/Pages/ActivityItem.tsx`:
-   - Menampilkan satu langkah eksekusi ringkas (indentasi rapi, ikon Lucide modern: Terminal, FileText, Edit3, Search, CheckCircle2, Loader2).
-   - Label ringkas: e.g. "Run `npm test`", "Read `src/App.tsx`", "Edit `PromptPage.tsx`".
-   - Dapat diklik untuk membuka modal / panel detail drawer jika memiliki output command atau detail path.
-3. `src/components/Pages/ToolExecutionDetailsModal.tsx`:
-   - Dialog / Panel detail untuk melihat full command, execution state, scrollable terminal output font monospace dengan styling terminal gelap, copy output button.
-
-## 4. Integrasi di `src/components/Pages/PromptPage.tsx`:
-- Render pesan pengguna dalam bubble sederhana dan elegan.
-- Di bawah pesan pengguna, jika ada `turn.steps` atau aktivitas streaming yang sedang berjalan (`currentSteps`), tampilkan `ActivityTimeline`.
-- Saat streaming berlangsung:
-  - Tampilkan status agent secara halus (e.g. "Running command: ...", "Reading ...").
-  - Langkah baru muncul secara bertahap tanpa page flicker.
-- Jawaban final (`agentResponse`) ditampilkan bersih terpisah di bawah activity feed menggunakan `MarkdownMessageView`.
-- Saat berpindah conversation / load transcript, riwayat aktivitas sebelumnya (`turn.steps`) tetap dapat dibuka dan di-expand/collapse.
-- Layout responsive mobile: drawer aman, timeline bebas horizontal scrollbar liar, monospace terminal output scrollable di dalam containernya.
-- Pertahankan seluruh fungsi yang sudah berjalan (model selector, enhance prompt, workspace metadata, stop streaming, clear chat, code viewer right panel).
-
-## 5. Standar Kode
-- **NOKOMEN**: Dilarang menggunakan komentar dalam kode TS/TSX.
-- **Minimalist Senior UI**: Dark theme, accent blue `#3b82f6` / `#2563eb`, border `#272938`, bg `#12131a`, typography rapi.
-- Verifikasi build: `npm run build:frontend`.
-- Commit rapi di branch `work/agy04-activity-feed`.
+## 2. File Boundaries & Modifications
+- Komponen Baru:
+  - `src/components/Common/AGYAgentVisual.tsx`
+  - `src/components/Pages/SkillPage.tsx`
+  - `src/components/Pages/SkillEditorPage.tsx`
+  - `src/components/Pages/RulesPage.tsx`
+  - `src/components/Pages/RulesEditorPage.tsx`
+  - `src/components/Common/WorkerMultiSelect.tsx`
+  - `src/components/Common/RemoteServerControl.tsx`
+  - `src/components/Common/TaskProcessCard.tsx`
+- Halaman & Router:
+  - `src/App.tsx`: Tambah rute full-page (`/skills`, `/skills/:name`, `/rules`, `/rules/:scope`).
+  - `src/components/Tabs/OverviewTab.tsx` & `SettingsTab.tsx`: Integrasi full-page navigation, RemoteServerControl, dan TaskProcessCard.
+  - `src/components/Pages/PromptPage.tsx`: Integrasi `AGYAgentVisual` di header chat, layout mobile-first yang kokoh.

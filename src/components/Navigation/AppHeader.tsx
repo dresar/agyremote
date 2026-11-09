@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { GoogleAvatar } from '../Common/GoogleAvatar.tsx';
+import { AGYAgentVisual } from '../Common/AGYAgentVisual.tsx';
 import {
   ArrowLeft,
   MoreVertical,
@@ -10,7 +11,8 @@ import {
   Shield,
   Eye,
   EyeOff,
-  LogOut
+  LogOut,
+  Layers
 } from 'lucide-react';
 
 interface AppHeaderProps {
@@ -21,12 +23,15 @@ interface AppHeaderProps {
   onOpenUsage?: () => void;
   onOpenAccount?: () => void;
   onOpenSettings?: () => void;
+  onOpenSkills?: () => void;
+  onOpenRules?: () => void;
   onToggleTabBar?: () => void;
   isTabBarVisible?: boolean;
   onRefresh?: () => void;
   isLoading?: boolean;
   onLogout?: () => void;
   userPicture?: string;
+  agentState?: string;
 }
 
 export const AppHeader: React.FC<AppHeaderProps> = ({
@@ -37,12 +42,15 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   onOpenUsage,
   onOpenAccount,
   onOpenSettings,
+  onOpenSkills,
+  onOpenRules,
   onToggleTabBar,
   isTabBarVisible = true,
   onRefresh,
   isLoading = false,
   onLogout,
-  userPicture
+  userPicture,
+  agentState = 'online'
 }) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -74,11 +82,11 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           </button>
         ) : null}
 
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-2.5 min-w-0">
           <span className="font-semibold text-sm text-zinc-100 truncate tracking-tight">
             {title}
           </span>
-          <span className="inline-block w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.9)] shrink-0" />
+          <AGYAgentVisual state={agentState} size="sm" />
         </div>
       </div>
 
@@ -99,7 +107,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                   setIsMenuOpen(false);
                   onOpenModelSelector?.();
                 }}
-                className="w-full px-3.5 py-2.5 text-left text-zinc-200 hover:bg-[#202230] flex items-center gap-2.5 transition-colors"
+                className="w-full px-3.5 py-2.5 text-left text-zinc-200 hover:bg-[#202230] flex items-center gap-2.5 transition-colors cursor-pointer"
               >
                 <Sparkles className="w-4 h-4 text-blue-400" />
                 <span>Pilih Model</span>
@@ -110,7 +118,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                   setIsMenuOpen(false);
                   onOpenUsage?.();
                 }}
-                className="w-full px-3.5 py-2.5 text-left text-zinc-200 hover:bg-[#202230] flex items-center gap-2.5 transition-colors"
+                className="w-full px-3.5 py-2.5 text-left text-zinc-200 hover:bg-[#202230] flex items-center gap-2.5 transition-colors cursor-pointer"
               >
                 <Cpu className="w-4 h-4 text-emerald-400" />
                 <span>Cek Usage</span>
@@ -121,11 +129,37 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                   setIsMenuOpen(false);
                   onOpenAccount?.();
                 }}
-                className="w-full px-3.5 py-2.5 text-left text-zinc-200 hover:bg-[#202230] flex items-center gap-2.5 transition-colors"
+                className="w-full px-3.5 py-2.5 text-left text-zinc-200 hover:bg-[#202230] flex items-center gap-2.5 transition-colors cursor-pointer"
               >
                 <Shield className="w-4 h-4 text-amber-400" />
                 <span>Kelola 15 Worker</span>
               </button>
+
+              {onOpenSkills && (
+                <button
+                  onClick={() => {
+                    setIsMenuOpen(false);
+                    onOpenSkills();
+                  }}
+                  className="w-full px-3.5 py-2.5 text-left text-zinc-200 hover:bg-[#202230] flex items-center gap-2.5 transition-colors cursor-pointer"
+                >
+                  <Layers className="w-4 h-4 text-purple-400" />
+                  <span>Daftar Skill</span>
+                </button>
+              )}
+
+              {onOpenRules && (
+                <button
+                  onClick={() => {
+                    setIsMenuOpen(false);
+                    onOpenRules();
+                  }}
+                  className="w-full px-3.5 py-2.5 text-left text-zinc-200 hover:bg-[#202230] flex items-center gap-2.5 transition-colors cursor-pointer"
+                >
+                  <Shield className="w-4 h-4 text-emerald-400" />
+                  <span>Daftar Rules</span>
+                </button>
+              )}
 
               {onToggleTabBar && (
                 <button
@@ -133,7 +167,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                     setIsMenuOpen(false);
                     onToggleTabBar();
                   }}
-                  className="w-full px-3.5 py-2.5 text-left text-zinc-200 hover:bg-[#202230] flex items-center gap-2.5 transition-colors"
+                  className="w-full px-3.5 py-2.5 text-left text-zinc-200 hover:bg-[#202230] flex items-center gap-2.5 transition-colors cursor-pointer"
                 >
                   {isTabBarVisible ? (
                     <>
@@ -156,7 +190,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                   setIsMenuOpen(false);
                   onRefresh?.();
                 }}
-                className="w-full px-3.5 py-2.5 text-left text-zinc-200 hover:bg-[#202230] flex items-center gap-2.5 transition-colors"
+                className="w-full px-3.5 py-2.5 text-left text-zinc-200 hover:bg-[#202230] flex items-center gap-2.5 transition-colors cursor-pointer"
               >
                 <RefreshCw className={`w-4 h-4 text-zinc-400 ${isLoading ? 'animate-spin' : ''}`} />
                 <span>Segarkan Data</span>
@@ -167,7 +201,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                   setIsMenuOpen(false);
                   onOpenSettings?.();
                 }}
-                className="w-full px-3.5 py-2.5 text-left text-zinc-200 hover:bg-[#202230] flex items-center gap-2.5 transition-colors"
+                className="w-full px-3.5 py-2.5 text-left text-zinc-200 hover:bg-[#202230] flex items-center gap-2.5 transition-colors cursor-pointer"
               >
                 <Settings className="w-4 h-4 text-zinc-400" />
                 <span>Pengaturan</span>
@@ -181,7 +215,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                       setIsMenuOpen(false);
                       onLogout();
                     }}
-                    className="w-full px-3.5 py-2.5 text-left text-red-400 hover:bg-[#202230] flex items-center gap-2.5 transition-colors"
+                    className="w-full px-3.5 py-2.5 text-left text-rose-400 hover:bg-[#202230] flex items-center gap-2.5 transition-colors cursor-pointer"
                   >
                     <LogOut className="w-4 h-4" />
                     <span>Keluar</span>
@@ -194,16 +228,10 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
 
         <button
           onClick={onOpenAccount}
-          className="ml-0.5 relative rounded-full p-0.5 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
-          title="Google Account"
+          className="relative rounded-full focus:outline-none focus:ring-1 focus:ring-blue-500/50 cursor-pointer"
+          title="Profil Worker"
         >
-          <GoogleAvatar
-            picture={userPicture}
-            id="google-user"
-            email="google"
-            sizeClassName="w-7 h-7 rounded-full"
-            iconSizeClassName="w-3.5 h-3.5 text-white"
-          />
+          <GoogleAvatar picture={userPicture} size={28} className="ring-1 ring-[#282a38]" />
         </button>
       </div>
     </header>

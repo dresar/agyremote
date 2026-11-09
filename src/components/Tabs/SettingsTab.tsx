@@ -10,6 +10,7 @@ import {
 } from '../../services/api.ts';
 import type { WorkerProfile } from '../../types/telemetry.ts';
 import { PromptEnhancerSettings } from '../Settings/PromptEnhancerSettings.tsx';
+import { RemoteServerControl } from '../Common/RemoteServerControl.tsx';
 import {
   Key,
   Globe,
@@ -22,20 +23,23 @@ import {
   Zap,
   Terminal,
   Layers,
+  Shield,
   LogOut
 } from 'lucide-react';
 
 interface SettingsTabProps {
   workers?: WorkerProfile[];
   onRefreshWorkers?: () => void;
-  onOpenSkillManager?: () => void;
+  onOpenSkills?: () => void;
+  onOpenRules?: () => void;
   onLogout?: () => void;
 }
 
 export const SettingsTab: React.FC<SettingsTabProps> = ({
   workers = [],
   onRefreshWorkers,
-  onOpenSkillManager,
+  onOpenSkills,
+  onOpenRules,
   onLogout
 }) => {
   const [tokenInput, setTokenInput] = useState(getAuthToken());
@@ -52,6 +56,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
 
   const [isPowerManaging, setIsPowerManaging] = useState(false);
   const [powerMsg, setPowerMsg] = useState<string | null>(null);
+  const [selectedControlWorker, setSelectedControlWorker] = useState<string>('agy10');
 
   useEffect(() => {
     fetchAntigravityVersion()
@@ -98,7 +103,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         const res = await fetchAntigravityChangelog();
         setChangelogText(res.changelog || 'Catatan rilis tidak tersedia.');
       } catch {
-        setChangelogText('Gagal memuat catatan rilis.');
+        setChangelogText('Gagal memuat changelog.');
       } finally {
         setLoadingChangelog(false);
       }
@@ -109,15 +114,10 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     setIsPowerManaging(true);
     setPowerMsg(null);
     try {
-      const targets = workers.filter(
-        (w) => w.id !== 'agy10' && (w.daemonActive || w.status === 'running')
-      );
-      for (const w of targets) {
-        await stopWorkerDaemon(w.id).catch(() => null);
-      }
+      const targets = workers.filter((w) => w.id !== 'agy10' && w.daemonActive);
+      await Promise.all(targets.map((w) => stopWorkerDaemon(w.id).catch(() => null)));
+      setPowerMsg('Semua selain AGY10 dimatikan');
       onRefreshWorkers?.();
-      setPowerMsg('Semua worker lain berhasil dimatikan. Hanya AGY10 yang aktif.');
-      setTimeout(() => setPowerMsg(null), 4000);
     } finally {
       setIsPowerManaging(false);
     }
@@ -127,10 +127,9 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     setIsPowerManaging(true);
     setPowerMsg(null);
     try {
-      await startWorkerDaemon('agy10').catch(() => null);
+      await startWorkerDaemon('agy10');
+      setPowerMsg('AGY10 dihidupkan');
       onRefreshWorkers?.();
-      setPowerMsg('Worker AGY10 berhasil dihidupkan.');
-      setTimeout(() => setPowerMsg(null), 4000);
     } finally {
       setIsPowerManaging(false);
     }
@@ -140,13 +139,9 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     setIsPowerManaging(true);
     setPowerMsg(null);
     try {
-      const targets = workers.filter((w) => w.authenticated && !w.daemonActive);
-      for (const w of targets) {
-        await startWorkerDaemon(w.id).catch(() => null);
-      }
+      await Promise.all(workers.map((w) => startWorkerDaemon(w.id).catch(() => null)));
+      setPowerMsg('Semua worker dihidupkan');
       onRefreshWorkers?.();
-      setPowerMsg('Semua worker terotentikasi berhasil dihidupkan.');
-      setTimeout(() => setPowerMsg(null), 4000);
     } finally {
       setIsPowerManaging(false);
     }
@@ -170,6 +165,87 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           <PromptEnhancerSettings />
         </div>
 
+        <div className="md:col-span-2 space-y-2">
+          <div className="flex items-center justify-between px-1">
+            <span className="text-xs font-mono font-bold text-zinc-300 uppercase">
+              Server Kontrol Daemon
+            </span>
+            <select
+              value={selectedControlWorker}
+              onChange={(e) => setSelectedControlWorker(e.target.value)}
+              className="px-2.5 py-1 rounded-lg bg-[#141520] border border-[#242636] text-xs font-mono text-zinc-200 focus:outline-none focus:border-blue-500 cursor-pointer"
+            >
+              {workers.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.id.toUpperCase()} ({w.daemonActive ? 'Online' : 'Offline'})
+                </option>
+              ))}
+            </select>
+          </div>
+          <RemoteServerControl
+            workerId={selectedControlWorker}
+            onStatusChange={() => onRefreshWorkers?.()}
+          />
+        </div>
+
+        <div className="card p-3 space-y-2.5 border-[#242636] bg-[#141520] rounded-2xl shadow-xl">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="w-7 h-7 rounded-lg bg-purple-600/20 text-purple-400 border border-purple-500/30 flex items-center justify-center">
+                <Layers className="w-4 h-4" />
+              </div>
+              <h3 className="text-xs font-bold text-zinc-100 font-mono">Manajemen Skill</h3>
+            </div>
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-purple-950/80 text-purple-300 border border-purple-800">
+              Halaman Penuh
+            </span>
+          </div>
+
+          <div className="space-y-1.5 pt-0.5">
+            <button
+              type="button"
+              onClick={onOpenSkills}
+              className="w-full min-h-[44px] btn-deep-primary py-2 px-3 text-xs font-mono font-medium rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>Buka Halaman Skill</span>
+            </button>
+            <div className="flex justify-between items-center p-1.5 px-2 rounded-lg bg-[#0a0b10] border border-[#222432] text-[11px] font-mono">
+              <span className="text-zinc-500">Aksi</span>
+              <span className="text-zinc-200">Editor • Live Preview • NPX / Git</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="card p-3 space-y-2.5 border-[#242636] bg-[#141520] rounded-2xl shadow-xl">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="w-7 h-7 rounded-lg bg-emerald-600/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center">
+                <Shield className="w-4 h-4" />
+              </div>
+              <h3 className="text-xs font-bold text-zinc-100 font-mono">Manajemen Rules</h3>
+            </div>
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-emerald-950/80 text-emerald-300 border border-emerald-800">
+              Universal & Proyek
+            </span>
+          </div>
+
+          <div className="space-y-1.5 pt-0.5">
+            <button
+              type="button"
+              onClick={onOpenRules}
+              className="w-full min-h-[44px] btn-deep-primary py-2 px-3 text-xs font-mono font-medium rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Shield className="w-3.5 h-3.5" />
+              <span>Buka Halaman Rules</span>
+            </button>
+            <div className="flex justify-between items-center p-1.5 px-2 rounded-lg bg-[#0a0b10] border border-[#222432] text-[11px] font-mono">
+              <span className="text-zinc-500">Cakupan</span>
+              <span className="text-zinc-200">Global • Project • Perbaiki AI</span>
+            </div>
+          </div>
+        </div>
+
         <div className="card p-3 space-y-2.5 border-[#242636] bg-[#141520] rounded-2xl shadow-xl">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -189,7 +265,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               type="button"
               onClick={handleUpdateAntigravity}
               disabled={isUpdatingAgy}
-              className="btn-deep-primary py-1.5 px-3 text-xs font-mono font-medium rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
+              className="min-h-[44px] btn-deep-primary py-1.5 px-3 text-xs font-mono font-medium rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isUpdatingAgy ? 'animate-spin' : ''}`} />
               <span>{isUpdatingAgy ? 'Update...' : 'Perbarui'}</span>
@@ -198,7 +274,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             <button
               type="button"
               onClick={handleToggleChangelog}
-              className="btn-deep py-1.5 px-3 text-xs font-mono font-medium text-zinc-300 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
+              className="min-h-[44px] btn-deep py-1.5 px-3 text-xs font-mono font-medium text-zinc-300 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <FileText className="w-3.5 h-3.5 text-zinc-400" />
               <span>Changelog</span>
@@ -236,39 +312,10 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         <div className="card p-3 space-y-2.5 border-[#242636] bg-[#141520] rounded-2xl shadow-xl">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-lg bg-purple-600/20 text-purple-400 border border-purple-500/30 flex items-center justify-center">
-                <Layers className="w-4 h-4" />
-              </div>
-              <h3 className="text-xs font-bold text-zinc-100 font-mono">Manajemen Skill</h3>
-            </div>
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-purple-950/80 text-purple-300 border border-purple-800">
-              15 Worker
-            </span>
-          </div>
-
-          <div className="space-y-1.5 pt-0.5">
-            <button
-              type="button"
-              onClick={onOpenSkillManager}
-              className="w-full btn-deep-primary py-1.5 px-3 text-xs font-mono font-medium rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <Layers className="w-3.5 h-3.5" />
-              <span>Kelola Skill</span>
-            </button>
-            <div className="flex justify-between items-center p-1.5 px-2 rounded-lg bg-[#0a0b10] border border-[#222432] text-[11px] font-mono">
-              <span className="text-zinc-500">Metode</span>
-              <span className="text-zinc-200">NPX • Git • Buat • Unggah</span>
-            </div>
-          </div>
-        </div>
-
-        <div className="card p-3 space-y-2.5 border-[#242636] bg-[#141520] rounded-2xl shadow-xl">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
               <div className="w-7 h-7 rounded-lg bg-emerald-600/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center">
                 <Power className="w-4 h-4" />
               </div>
-              <h3 className="text-xs font-bold text-zinc-100 font-mono">Kontrol Daya</h3>
+              <h3 className="text-xs font-bold text-zinc-100 font-mono">Kontrol Daya Kluster</h3>
             </div>
           </div>
 
@@ -284,7 +331,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               type="button"
               onClick={handleStopAllExceptActive}
               disabled={isPowerManaging}
-              className="w-full btn-deep py-1.5 px-3 text-xs font-mono font-medium text-rose-300 hover:text-rose-200 border-rose-900/50 bg-rose-950/30 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
+              className="w-full min-h-[44px] btn-deep py-2 px-3 text-xs font-mono font-medium text-rose-300 hover:text-rose-200 border-rose-900/50 bg-rose-950/30 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Power className="w-3.5 h-3.5 text-rose-400" />
               <span>Matikan Selain AGY10</span>
@@ -295,7 +342,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                 type="button"
                 onClick={handleStartActiveWorker}
                 disabled={isPowerManaging}
-                className="btn-deep py-1.5 px-2 text-xs font-mono font-medium text-emerald-300 hover:text-emerald-200 border-emerald-900/50 bg-emerald-950/30 rounded-xl flex items-center justify-center gap-1 cursor-pointer"
+                className="min-h-[44px] btn-deep py-2 px-2 text-xs font-mono font-medium text-emerald-300 hover:text-emerald-200 border-emerald-900/50 bg-emerald-950/30 rounded-xl flex items-center justify-center gap-1 cursor-pointer"
               >
                 <Power className="w-3 h-3 text-emerald-400" />
                 <span>Mulai AGY10</span>
@@ -305,7 +352,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                 type="button"
                 onClick={handleStartAllWorkers}
                 disabled={isPowerManaging}
-                className="btn-deep py-1.5 px-2 text-xs font-mono font-medium text-zinc-300 hover:text-zinc-100 border-[#222432] bg-[#161724] rounded-xl flex items-center justify-center gap-1 cursor-pointer"
+                className="min-h-[44px] btn-deep py-2 px-2 text-xs font-mono font-medium text-zinc-300 hover:text-zinc-100 border-[#222432] bg-[#161724] rounded-xl flex items-center justify-center gap-1 cursor-pointer"
               >
                 <Power className="w-3 h-3 text-blue-400" />
                 <span>Mulai Semua</span>
@@ -328,12 +375,12 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               value={tokenInput}
               onChange={(e) => setTokenInput(e.target.value)}
               placeholder="Bearer token..."
-              className="w-full p-2 rounded-xl bg-[#0a0b10] border border-[#222432] text-xs text-zinc-100 font-mono focus:outline-none focus:border-blue-500"
+              className="w-full min-h-[44px] p-2 rounded-xl bg-[#0a0b10] border border-[#222432] text-xs text-zinc-100 font-mono focus:outline-none focus:border-blue-500"
             />
             <button
               type="button"
               onClick={handleSaveToken}
-              className="w-full btn-deep-primary py-1.5 text-xs font-mono font-medium rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
+              className="w-full min-h-[44px] btn-deep-primary py-2 text-xs font-mono font-medium rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
             >
               {saved ? (
                 <>
@@ -348,7 +395,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               <button
                 type="button"
                 onClick={onLogout}
-                className="w-full py-1.5 text-xs font-mono font-medium rounded-xl flex items-center justify-center gap-1.5 text-red-400 bg-red-500/10 border border-red-500/30 hover:bg-red-500/20 transition-colors cursor-pointer"
+                className="w-full min-h-[44px] py-2 text-xs font-mono font-medium rounded-xl flex items-center justify-center gap-1.5 text-red-400 bg-red-500/10 border border-red-500/30 hover:bg-red-500/20 transition-colors cursor-pointer"
               >
                 <LogOut className="w-3.5 h-3.5" />
                 <span>Keluar</span>
@@ -366,15 +413,15 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           </div>
 
           <div className="space-y-1 text-xs font-mono pt-0.5">
-            <div className="flex justify-between items-center p-1.5 px-2 rounded-lg bg-[#0a0b10] border border-[#222432]">
+            <div className="flex justify-between items-center p-2 rounded-lg bg-[#0a0b10] border border-[#222432]">
               <span className="text-zinc-500">Domain</span>
               <span className="text-zinc-200 font-medium">remote.agentai.my.id</span>
             </div>
-            <div className="flex justify-between items-center p-1.5 px-2 rounded-lg bg-[#0a0b10] border border-[#222432]">
+            <div className="flex justify-between items-center p-2 rounded-lg bg-[#0a0b10] border border-[#222432]">
               <span className="text-zinc-500">Port</span>
               <span className="text-zinc-200 font-medium">8787</span>
             </div>
-            <div className="flex justify-between items-center p-1.5 px-2 rounded-lg bg-[#0a0b10] border border-[#222432]">
+            <div className="flex justify-between items-center p-2 rounded-lg bg-[#0a0b10] border border-[#222432]">
               <span className="text-zinc-500">Protokol</span>
               <span className="text-zinc-200 font-medium">HTTP/2 SSE</span>
             </div>

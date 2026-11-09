@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Check, ChevronRight, ChevronLeft, Info, Activity } from 'lucide-react';
+import { Check, ChevronRight, ChevronLeft, Info, Activity, RefreshCw } from 'lucide-react';
 import { fetchWorkerUsage } from '../../services/api.ts';
 import type { WorkerUsage } from '../../types/telemetry.ts';
 
@@ -59,13 +59,16 @@ interface ModelUsagePopoverProps {
   usage?: WorkerUsage | null;
 }
 
-const CircularRing: React.FC<{ percent: number; size?: number }> = ({
+const CircularRing: React.FC<{ percent: number | null; size?: number }> = ({
   percent,
   size = 18
 }) => {
+  if (percent === null || isNaN(percent)) {
+    return <span className="text-zinc-500 text-xs font-mono">—</span>;
+  }
   const radius = 7;
   const circumference = 2 * Math.PI * radius;
-  const clampedPercent = Math.max(0, Math.min(100, isNaN(percent) ? 0 : percent));
+  const clampedPercent = Math.max(0, Math.min(100, percent));
   const strokeDashoffset = circumference - (clampedPercent / 100) * circumference;
   const color = clampedPercent <= 25 ? '#f59e0b' : clampedPercent <= 50 ? '#eab308' : '#10b981';
 
@@ -107,23 +110,27 @@ export const ModelUsagePopover: React.FC<ModelUsagePopoverProps> = ({
   const [loadingUsage, setLoadingUsage] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
+  const loadUsage = () => {
+    if (propUsage !== undefined) {
+      setInternalUsage(propUsage);
+      return;
+    }
+    setLoadingUsage(true);
+    fetchWorkerUsage(workerId)
+      .then((res) => {
+        setInternalUsage(res);
+      })
+      .catch(() => {
+        setInternalUsage(null);
+      })
+      .finally(() => {
+        setLoadingUsage(false);
+      });
+  };
+
   useEffect(() => {
     if (isOpen) {
-      if (propUsage !== undefined) {
-        setInternalUsage(propUsage);
-        return;
-      }
-      setLoadingUsage(true);
-      fetchWorkerUsage(workerId)
-        .then((res) => {
-          setInternalUsage(res);
-        })
-        .catch(() => {
-          setInternalUsage(null);
-        })
-        .finally(() => {
-          setLoadingUsage(false);
-        });
+      loadUsage();
     } else {
       setShowUsage(false);
     }
@@ -153,6 +160,11 @@ export const ModelUsagePopover: React.FC<ModelUsagePopoverProps> = ({
 
   if (!isOpen) return null;
 
+  const handleRefresh = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    loadUsage();
+  };
+
   const renderBadge = (badge: string, type: ModelOption['badgeType']) => {
     let classes = 'bg-zinc-800 text-zinc-400 border-zinc-700';
     if (type === 'high') {
@@ -179,21 +191,29 @@ export const ModelUsagePopover: React.FC<ModelUsagePopoverProps> = ({
   const isLoading = propUsage !== undefined ? false : loadingUsage;
   const hasData = !isLoading && activeUsage !== null;
 
-  const geminiWeeklyPercent = hasData ? (activeUsage?.gemini?.weeklyPercentLeft ?? 0) : 0;
-  const geminiWeeklyText = hasData ? `${geminiWeeklyPercent}% left` : '-';
-  const geminiWeeklyReset = isLoading ? 'Loading...' : hasData && activeUsage?.gemini?.weeklyReset ? `Resets in ${activeUsage.gemini.weeklyReset}` : '-';
+  const geminiWeeklyPercent = hasData && typeof activeUsage?.gemini?.weeklyPercentLeft === 'number'
+    ? activeUsage.gemini.weeklyPercentLeft
+    : null;
+  const geminiWeeklyText = isLoading ? '...' : geminiWeeklyPercent !== null ? `${geminiWeeklyPercent}%` : '—';
+  const geminiWeeklyReset = isLoading ? '...' : hasData && activeUsage?.gemini?.weeklyReset ? activeUsage.gemini.weeklyReset : '—';
 
-  const gemini5hPercent = hasData ? (activeUsage?.gemini?.fiveHourPercentLeft ?? 0) : 0;
-  const gemini5hText = hasData ? `${gemini5hPercent}% left` : '-';
-  const gemini5hReset = isLoading ? 'Loading...' : hasData && activeUsage?.gemini?.fiveHourReset ? `Resets in ${activeUsage.gemini.fiveHourReset}` : '-';
+  const gemini5hPercent = hasData && typeof activeUsage?.gemini?.fiveHourPercentLeft === 'number'
+    ? activeUsage.gemini.fiveHourPercentLeft
+    : null;
+  const gemini5hText = isLoading ? '...' : gemini5hPercent !== null ? `${gemini5hPercent}%` : '—';
+  const gemini5hReset = isLoading ? '...' : hasData && activeUsage?.gemini?.fiveHourReset ? activeUsage.gemini.fiveHourReset : '—';
 
-  const claudeWeeklyPercent = hasData ? (activeUsage?.claudeGpt?.weeklyPercentLeft ?? 0) : 0;
-  const claudeWeeklyText = hasData ? `${claudeWeeklyPercent}% left` : '-';
-  const claudeWeeklyReset = isLoading ? 'Loading...' : hasData && activeUsage?.claudeGpt?.weeklyReset ? `Resets in ${activeUsage.claudeGpt.weeklyReset}` : null;
+  const claudeWeeklyPercent = hasData && typeof activeUsage?.claudeGpt?.weeklyPercentLeft === 'number'
+    ? activeUsage.claudeGpt.weeklyPercentLeft
+    : null;
+  const claudeWeeklyText = isLoading ? '...' : claudeWeeklyPercent !== null ? `${claudeWeeklyPercent}%` : '—';
+  const claudeWeeklyReset = isLoading ? '...' : hasData && activeUsage?.claudeGpt?.weeklyReset ? activeUsage.claudeGpt.weeklyReset : '—';
 
-  const claude5hPercent = hasData ? (activeUsage?.claudeGpt?.fiveHourPercentLeft ?? 0) : 0;
-  const claude5hText = hasData ? `${claude5hPercent}% left` : '-';
-  const claude5hReset = isLoading ? 'Loading...' : hasData && activeUsage?.claudeGpt?.fiveHourReset ? `Resets in ${activeUsage.claudeGpt.fiveHourReset}` : null;
+  const claude5hPercent = hasData && typeof activeUsage?.claudeGpt?.fiveHourPercentLeft === 'number'
+    ? activeUsage.claudeGpt.fiveHourPercentLeft
+    : null;
+  const claude5hText = isLoading ? '...' : claude5hPercent !== null ? `${claude5hPercent}%` : '—';
+  const claude5hReset = isLoading ? '...' : hasData && activeUsage?.claudeGpt?.fiveHourReset ? activeUsage.claudeGpt.fiveHourReset : '—';
 
   return (
     <div
@@ -254,7 +274,7 @@ export const ModelUsagePopover: React.FC<ModelUsagePopoverProps> = ({
           >
             <div className="flex items-center gap-2">
               <Activity className="w-4 h-4 text-zinc-400" />
-              <span className="font-semibold">View Usage</span>
+              <span className="font-semibold">Usage</span>
             </div>
             <ChevronRight className={`w-4 h-4 text-zinc-500 transition-transform ${showUsage ? 'translate-x-0.5 text-zinc-300' : ''}`} />
           </button>
@@ -264,10 +284,21 @@ export const ModelUsagePopover: React.FC<ModelUsagePopoverProps> = ({
       {showUsage && (
         <div className="w-72 bg-[#151620] border border-[#272938] rounded-2xl p-3.5 shadow-2xl shadow-black/80 flex flex-col shrink-0 animate-in fade-in duration-150">
           <div className="flex items-center justify-between pb-2 border-b border-[#222434] mb-2 sm:border-0 sm:pb-0 sm:mb-1">
-            <span className="text-[11px] font-semibold text-zinc-400">Usage</span>
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] font-semibold text-zinc-400">Usage</span>
+              <button
+                type="button"
+                onClick={handleRefresh}
+                disabled={isLoading}
+                className="p-1 rounded-lg text-zinc-400 hover:text-zinc-200 cursor-pointer"
+                title="Refresh"
+              >
+                <RefreshCw className={`w-3 h-3 ${isLoading ? 'animate-spin text-blue-400' : ''}`} />
+              </button>
+            </div>
             <button
               onClick={() => setShowUsage(false)}
-              className="sm:hidden p-1 rounded-lg text-zinc-400 hover:text-zinc-200"
+              className="sm:hidden p-1 rounded-lg text-zinc-400 hover:text-zinc-200 cursor-pointer"
             >
               <ChevronLeft className="w-3.5 h-3.5" />
             </button>
@@ -275,15 +306,15 @@ export const ModelUsagePopover: React.FC<ModelUsagePopoverProps> = ({
 
           <div className="space-y-4">
             <div>
-              <div className="text-xs font-semibold text-zinc-200 tracking-tight mb-2">
-                Gemini Models
+              <div className="text-xs font-semibold text-zinc-200 tracking-tight mb-2 font-mono">
+                Gemini
               </div>
 
               <div className="space-y-2.5">
                 <div className="flex items-start justify-between">
                   <div>
-                    <div className="text-xs text-zinc-300 font-normal">Weekly limit</div>
-                    <div className="text-[11px] text-zinc-500 mt-0.5">{geminiWeeklyReset}</div>
+                    <div className="text-xs text-zinc-300 font-normal">Weekly</div>
+                    <div className="text-[11px] text-zinc-500 mt-0.5 font-mono">{geminiWeeklyReset}</div>
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-semibold text-zinc-100 font-mono">
@@ -295,8 +326,8 @@ export const ModelUsagePopover: React.FC<ModelUsagePopoverProps> = ({
 
                 <div className="flex items-start justify-between">
                   <div>
-                    <div className="text-xs text-zinc-300 font-normal">5h limit</div>
-                    <div className="text-[11px] text-zinc-500 mt-0.5">{gemini5hReset}</div>
+                    <div className="text-xs text-zinc-300 font-normal">5h</div>
+                    <div className="text-[11px] text-zinc-500 mt-0.5 font-mono">{gemini5hReset}</div>
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-semibold text-zinc-100 font-mono">
@@ -309,17 +340,15 @@ export const ModelUsagePopover: React.FC<ModelUsagePopoverProps> = ({
             </div>
 
             <div className="pt-2 border-t border-[#222434]">
-              <div className="text-xs font-semibold text-zinc-200 tracking-tight mb-2">
-                Claude and GPT models
+              <div className="text-xs font-semibold text-zinc-200 tracking-tight mb-2 font-mono">
+                Claude / GPT
               </div>
 
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
                   <div>
-                    <div className="text-xs text-zinc-300 font-normal">Weekly limit</div>
-                    {claudeWeeklyReset && (
-                      <div className="text-[11px] text-zinc-500 mt-0.5">{claudeWeeklyReset}</div>
-                    )}
+                    <div className="text-xs text-zinc-300 font-normal">Weekly</div>
+                    <div className="text-[11px] text-zinc-500 mt-0.5 font-mono">{claudeWeeklyReset}</div>
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-semibold text-zinc-100 font-mono">
@@ -331,10 +360,8 @@ export const ModelUsagePopover: React.FC<ModelUsagePopoverProps> = ({
 
                 <div className="flex items-center justify-between">
                   <div>
-                    <div className="text-xs text-zinc-300 font-normal">5h limit</div>
-                    {claude5hReset && (
-                      <div className="text-[11px] text-zinc-500 mt-0.5">{claude5hReset}</div>
-                    )}
+                    <div className="text-xs text-zinc-300 font-normal">5h</div>
+                    <div className="text-[11px] text-zinc-500 mt-0.5 font-mono">{claude5hReset}</div>
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-semibold text-zinc-100 font-mono">

@@ -23,18 +23,17 @@ interface SkillPageProps {
   onNavigate: (path: string) => void;
 }
 
-const ALL_WORKERS = Array.from({ length: 15 }, (_, i) => `agy${String(i + 1).padStart(2, '0')}`);
-
 export const SkillPage: React.FC<SkillPageProps> = ({ onBack, onNavigate }) => {
   const [skills, setSkills] = useState<SkillItem[]>([]);
+  const [allWorkers, setAllWorkers] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
-  const [selectedWorkers, setSelectedWorkers] = useState<string[]>(ALL_WORKERS);
+  const [selectedWorkers, setSelectedWorkers] = useState<string[]>([]);
 
   const [isInstallOpen, setIsInstallOpen] = useState(false);
   const [installSource, setInstallSource] = useState('');
   const [installing, setInstalling] = useState(false);
-  const [installTargetWorkers, setInstallTargetWorkers] = useState<string[]>(ALL_WORKERS);
+  const [installTargetWorkers, setInstallTargetWorkers] = useState<string[]>([]);
 
   const [deletingName, setDeletingName] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
@@ -45,8 +44,13 @@ export const SkillPage: React.FC<SkillPageProps> = ({ onBack, onNavigate }) => {
     try {
       const res = await fetchSkills();
       setSkills(res.skills || []);
+      if (res.workers && res.workers.length > 0) {
+        setAllWorkers(res.workers);
+        setSelectedWorkers((prev) => (prev.length === 0 ? res.workers : prev));
+        setInstallTargetWorkers((prev) => (prev.length === 0 ? res.workers : prev));
+      }
     } catch {
-      setNotice({ type: 'err', text: 'Gagal memuat skill' });
+      setNotice({ type: 'err', text: 'Gagal' });
     } finally {
       setLoading(false);
     }
@@ -70,39 +74,43 @@ export const SkillPage: React.FC<SkillPageProps> = ({ onBack, onNavigate }) => {
         source: installSource.trim(),
         targetWorkers: installTargetWorkers
       });
-      showNotice('ok', 'Skill berhasil diinstal');
+      showNotice('ok', 'Terpasang');
       setInstallSource('');
       setIsInstallOpen(false);
       await loadData();
     } catch (err: any) {
-      showNotice('err', err?.message || 'Gagal install skill');
+      showNotice('err', err?.message || 'Gagal');
     } finally {
       setInstalling(false);
     }
   };
 
-  const handleDelete = async (name: string) => {
-    setDeletingName(name);
+  const handleDelete = async (rawName: string) => {
+    const cleanName = decodeURIComponent(rawName);
+    setDeletingName(cleanName);
     try {
-      await deleteSkill(name);
-      showNotice('ok', `Skill ${name} dihapus`);
+      await deleteSkill(cleanName);
+      showNotice('ok', 'Dihapus');
       setConfirmDelete(null);
       await loadData();
     } catch (err: any) {
-      showNotice('err', err?.message || 'Gagal menghapus skill');
+      showNotice('err', err?.message || 'Gagal');
     } finally {
       setDeletingName(null);
     }
   };
 
   const filteredSkills = skills.filter((item) => {
+    const cleanItemName = decodeURIComponent(item.name).toLowerCase();
+    const cleanSearch = search.trim().toLowerCase();
     const matchesSearch =
-      item.name.toLowerCase().includes(search.toLowerCase()) ||
-      (item.description && item.description.toLowerCase().includes(search.toLowerCase()));
+      !cleanSearch ||
+      cleanItemName.includes(cleanSearch) ||
+      (item.description && item.description.toLowerCase().includes(cleanSearch));
 
     if (!matchesSearch) return false;
 
-    if (selectedWorkers.length === ALL_WORKERS.length) return true;
+    if (allWorkers.length > 0 && selectedWorkers.length === allWorkers.length) return true;
     if (!item.workers || item.workers.length === 0) return true;
 
     return item.workers.some((w) => selectedWorkers.includes(w.toLowerCase()));
@@ -120,14 +128,14 @@ export const SkillPage: React.FC<SkillPageProps> = ({ onBack, onNavigate }) => {
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
-          <div>
+          <div className="flex items-center gap-2">
             <h1 className="text-base font-bold text-zinc-100 font-mono tracking-tight flex items-center gap-2">
               <Layers className="w-4 h-4 text-purple-400" />
-              <span>Manajemen Skill</span>
+              <span>Skill</span>
             </h1>
-            <p className="text-[11px] font-mono text-zinc-400">
-              {skills.length} skill terpasang
-            </p>
+            <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-[#1c1d2b] text-zinc-400 border border-[#2b2d3e]">
+              {skills.length}
+            </span>
           </div>
         </div>
 
@@ -137,7 +145,7 @@ export const SkillPage: React.FC<SkillPageProps> = ({ onBack, onNavigate }) => {
             onClick={loadData}
             disabled={loading}
             className="min-h-[44px] min-w-[44px] p-2.5 rounded-xl border border-[#262838] bg-[#141520] hover:bg-[#1a1c2a] text-zinc-300 flex items-center justify-center cursor-pointer"
-            title="Segarkan"
+            title="Refresh"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
@@ -178,7 +186,7 @@ export const SkillPage: React.FC<SkillPageProps> = ({ onBack, onNavigate }) => {
         >
           <div className="flex items-center gap-2">
             <Download className="w-4 h-4 text-purple-400" />
-            <span>Install Skill (NPX / Git Repo)</span>
+            <span>Install</span>
           </div>
           {isInstallOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
         </button>
@@ -187,24 +195,25 @@ export const SkillPage: React.FC<SkillPageProps> = ({ onBack, onNavigate }) => {
           <form onSubmit={handleInstall} className="p-3.5 pt-1 border-t border-[#1f212e] space-y-3">
             <div>
               <label className="block text-[11px] font-mono text-zinc-400 mb-1">
-                Sumber NPX atau URL Git Repository
+                Sumber
               </label>
               <input
                 type="text"
                 value={installSource}
                 onChange={(e) => setInstallSource(e.target.value)}
-                placeholder="github:user/repo atau npx-package"
+                placeholder="github:user/repo"
                 className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#0a0b10] border border-[#262838] text-xs font-mono text-zinc-200 focus:outline-none focus:border-purple-500"
               />
             </div>
 
             <div>
               <label className="block text-[11px] font-mono text-zinc-400 mb-1">
-                Target Worker
+                Target
               </label>
               <WorkerMultiSelect
                 selectedWorkers={installTargetWorkers}
                 onChange={setInstallTargetWorkers}
+                allWorkers={allWorkers}
               />
             </div>
 
@@ -218,7 +227,7 @@ export const SkillPage: React.FC<SkillPageProps> = ({ onBack, onNavigate }) => {
               ) : (
                 <Download className="w-4 h-4" />
               )}
-              <span>{installing ? 'Menginstal...' : 'Instal Sekarang'}</span>
+              <span>Install</span>
             </button>
           </form>
         )}
@@ -231,7 +240,7 @@ export const SkillPage: React.FC<SkillPageProps> = ({ onBack, onNavigate }) => {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Cari nama atau deskripsi..."
+            placeholder="Cari..."
             className="w-full min-h-[44px] pl-9 pr-3 py-2 rounded-xl bg-[#12131b] border border-[#232535] text-xs font-mono text-zinc-200 focus:outline-none focus:border-blue-500"
           />
         </div>
@@ -239,107 +248,120 @@ export const SkillPage: React.FC<SkillPageProps> = ({ onBack, onNavigate }) => {
         <WorkerMultiSelect
           selectedWorkers={selectedWorkers}
           onChange={setSelectedWorkers}
-          placeholder="Filter Worker"
+          allWorkers={allWorkers}
+          placeholder="Worker"
         />
       </div>
 
       {loading ? (
         <div className="py-16 flex flex-col items-center justify-center gap-3">
           <Loader2 className="w-6 h-6 text-purple-400 animate-spin" />
-          <p className="text-xs font-mono text-zinc-500">Memuat daftar skill...</p>
         </div>
       ) : filteredSkills.length === 0 ? (
         <div className="p-8 rounded-2xl border border-[#242636] bg-[#141520] text-center space-y-2">
           <Layers className="w-8 h-8 text-zinc-600 mx-auto" />
-          <p className="text-xs font-mono text-zinc-400">Tidak ada skill yang cocok</p>
+          <p className="text-xs font-mono text-zinc-400">Kosong</p>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {filteredSkills.map((item) => (
-            <div
-              key={item.name}
-              className="p-3.5 rounded-2xl border border-[#242636] bg-gradient-to-b from-[#181924] to-[#12131b] shadow-xl flex flex-col justify-between gap-3"
-            >
-              <div className="space-y-1.5 min-w-0">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-xs font-bold font-mono text-zinc-100 truncate">
-                    {item.name}
-                  </h3>
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-purple-950/70 text-purple-300 border border-purple-800 shrink-0">
-                    {item.workers?.length || ALL_WORKERS.length} Worker
-                  </span>
+          {filteredSkills.map((item) => {
+            const displayName = decodeURIComponent(item.name);
+            return (
+              <div
+                key={item.name}
+                className="p-3.5 rounded-2xl border border-[#242636] bg-gradient-to-b from-[#181924] to-[#12131b] shadow-xl flex flex-col justify-between gap-3"
+              >
+                <div className="space-y-1.5 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xs font-bold font-mono text-zinc-100 truncate">
+                      {displayName}
+                    </h3>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-purple-950/70 text-purple-300 border border-purple-800 shrink-0">
+                      {item.workers?.length || allWorkers.length}
+                    </span>
+                  </div>
+
+                  {item.description && (
+                    <p className="text-[11px] font-mono text-zinc-400 line-clamp-2 leading-relaxed">
+                      {item.description}
+                    </p>
+                  )}
+
+                  {item.workers && item.workers.length > 0 && (
+                    <div className="flex flex-wrap gap-1 pt-1">
+                      {item.workers.slice(0, 5).map((w) => (
+                        <span
+                          key={w}
+                          className="text-[9px] font-mono uppercase px-1.5 py-0.2 rounded bg-[#0e0f17] text-zinc-400 border border-[#232535]"
+                        >
+                          {w}
+                        </span>
+                      ))}
+                      {item.workers.length > 5 && (
+                        <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-[#0e0f17] text-zinc-500 border border-[#232535]">
+                          +{item.workers.length - 5}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
 
-                <p className="text-[11px] font-mono text-zinc-400 line-clamp-2 leading-relaxed">
-                  {item.description || 'Instruksi operasional Antigravity'}
-                </p>
-
-                {item.workers && item.workers.length > 0 && (
-                  <div className="flex flex-wrap gap-1 pt-1">
-                    {item.workers.slice(0, 5).map((w) => (
-                      <span
-                        key={w}
-                        className="text-[9px] font-mono uppercase px-1.5 py-0.2 rounded bg-[#0e0f17] text-zinc-400 border border-[#232535]"
-                      >
-                        {w}
-                      </span>
-                    ))}
-                    {item.workers.length > 5 && (
-                      <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-[#0e0f17] text-zinc-500 border border-[#232535]">
-                        +{item.workers.length - 5}
-                      </span>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#1f212e]">
-                <button
-                  type="button"
-                  onClick={() => onNavigate(`/skills/${encodeURIComponent(item.name)}`)}
-                  className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#1e202e] hover:bg-[#282b3d] text-zinc-200 text-xs font-mono font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <Edit3 className="w-3.5 h-3.5 text-blue-400" />
-                  <span>Edit</span>
-                </button>
-
-                {confirmDelete === item.name ? (
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      disabled={deletingName === item.name}
-                      onClick={() => handleDelete(item.name)}
-                      className="min-h-[40px] px-2.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-mono font-semibold flex items-center gap-1 cursor-pointer"
-                    >
-                      {deletingName === item.name ? (
-                        <Loader2 className="w-3 h-3 animate-spin" />
-                      ) : (
-                        <span>Hapus</span>
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDelete(null)}
-                      className="min-h-[40px] px-2 py-1.5 rounded-xl bg-zinc-800 text-zinc-300 text-xs font-mono cursor-pointer"
-                    >
-                      Batal
-                    </button>
-                  </div>
-                ) : (
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#1f212e]">
                   <button
                     type="button"
-                    onClick={() => setConfirmDelete(item.name)}
-                    className="min-h-[40px] px-2.5 py-1.5 rounded-xl text-zinc-500 hover:text-rose-400 hover:bg-rose-950/30 transition-colors cursor-pointer"
-                    title="Hapus"
+                    onClick={() => onNavigate(`/skills/${encodeURIComponent(displayName)}`)}
+                    className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#1e202e] hover:bg-[#282b3d] text-zinc-200 text-xs font-mono font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    <Edit3 className="w-3.5 h-3.5 text-blue-400" />
+                    <span>Edit</span>
                   </button>
-                )}
+
+                  {confirmDelete === item.name ? (
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={deletingName === cleanItemNameOrRaw(displayName)}
+                        onClick={() => handleDelete(item.name)}
+                        className="min-h-[40px] px-2.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-mono font-semibold flex items-center gap-1 cursor-pointer"
+                      >
+                        {deletingName === displayName ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <span>Hapus</span>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDelete(null)}
+                        className="min-h-[40px] px-2 py-1.5 rounded-xl bg-zinc-800 text-zinc-300 text-xs font-mono cursor-pointer"
+                      >
+                        Batal
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDelete(item.name)}
+                      className="min-h-[40px] px-2.5 py-1.5 rounded-xl text-zinc-500 hover:text-rose-400 hover:bg-rose-950/30 transition-colors cursor-pointer"
+                      title="Hapus"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>
   );
 };
+
+function cleanItemNameOrRaw(name: string): string {
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return name;
+  }
+}

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Power, Loader2, Check, AlertCircle } from 'lucide-react';
+import { Power, Loader2, AlertCircle } from 'lucide-react';
 import {
   fetchWorkerDaemonStatus,
   startWorkerDaemon,
@@ -31,7 +31,7 @@ export const RemoteServerControl: React.FC<RemoteServerControlProps> = ({
       setPid(res.pid);
       onStatusChange?.(res.running);
     } catch {
-      setErrorMsg('Gagal cek status');
+      setErrorMsg('Gagal');
     }
   };
 
@@ -60,7 +60,7 @@ export const RemoteServerControl: React.FC<RemoteServerControlProps> = ({
         await checkStatus();
       }
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Operasi gagal');
+      setErrorMsg(err?.message || 'Gagal');
     } finally {
       setLoading(false);
     }
@@ -86,7 +86,7 @@ export const RemoteServerControl: React.FC<RemoteServerControlProps> = ({
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span className="text-xs font-mono font-bold text-zinc-100 uppercase truncate">
-                {workerId} Daemon
+                {workerId}
               </span>
               <span
                 className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
@@ -98,9 +98,11 @@ export const RemoteServerControl: React.FC<RemoteServerControlProps> = ({
                 {isRunning ? 'Online' : 'Offline'}
               </span>
             </div>
-            <div className="text-[11px] font-mono text-zinc-400 truncate mt-0.5">
-              {isRunning && pid ? `PID ${pid}` : 'Server kontrol nonaktif'}
-            </div>
+            {isRunning && pid ? (
+              <div className="text-[11px] font-mono text-zinc-400 truncate mt-0.5">
+                PID {pid}
+              </div>
+            ) : null}
           </div>
         </div>
 
@@ -119,7 +121,7 @@ export const RemoteServerControl: React.FC<RemoteServerControlProps> = ({
           ) : (
             <Power className="w-4 h-4" />
           )}
-          <span>{isRunning ? 'Stop' : 'Jalankan'}</span>
+          <span>{isRunning ? 'Mati' : 'Mulai'}</span>
         </button>
       </div>
 

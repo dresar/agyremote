@@ -26,7 +26,7 @@ export const TaskProcessCard: React.FC<TaskProcessCardProps> = ({
     ? [
         {
           name: 'Antigravity Execution',
-          details: worker.activeSession || 'Pemrosesan tugas aktif',
+          details: worker.activeSession || '',
           status: 'running',
           pid: worker.pid
         }
@@ -67,10 +67,6 @@ export const TaskProcessCard: React.FC<TaskProcessCardProps> = ({
               <span className="text-xs font-mono font-bold text-zinc-100 uppercase">
                 {worker.id}
               </span>
-              <span className="text-zinc-600">•</span>
-              <span className="text-xs font-semibold text-zinc-200">
-                Pemrosesan Tugas
-              </span>
               <span
                 className={`text-[10px] font-mono px-1.5 py-0.2 rounded border ${
                   isWorking
@@ -78,18 +74,13 @@ export const TaskProcessCard: React.FC<TaskProcessCardProps> = ({
                     : 'bg-zinc-900 text-zinc-500 border-zinc-800'
                 }`}
               >
-                {isWorking ? 'Sedang bekerja' : 'Standby'}
+                {isWorking ? 'Bekerja' : 'Siap'}
               </span>
-            </div>
-
-            <div className="flex items-center gap-2 mt-0.5 text-[11px] font-mono text-zinc-400 truncate">
-              {primaryPid ? <span>PID {primaryPid}</span> : null}
-              {primaryPid && <span>•</span>}
-              <span className="truncate">
-                {isWorking
-                  ? `${displayTasks.length || 1} aktivitas berjalan`
-                  : 'Tidak ada tugas aktif'}
-              </span>
+              {primaryPid ? (
+                <span className="text-[11px] font-mono text-zinc-500">
+                  PID {primaryPid}
+                </span>
+              ) : null}
             </div>
           </div>
 
@@ -109,7 +100,7 @@ export const TaskProcessCard: React.FC<TaskProcessCardProps> = ({
             className="min-h-[44px] px-3 py-2 text-xs font-mono font-semibold rounded-xl bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 border border-blue-500/30 flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer"
           >
             <MessageSquare className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Buka Chat</span>
+            <span>Buka</span>
           </button>
         )}
       </div>
@@ -118,7 +109,7 @@ export const TaskProcessCard: React.FC<TaskProcessCardProps> = ({
         <div className="px-3.5 pb-3.5 pt-1 border-t border-[#1f212e] space-y-2">
           {displayTasks.length === 0 ? (
             <div className="p-3 rounded-xl bg-[#0e0f16] border border-[#202230] text-center text-xs font-mono text-zinc-500">
-              Antrean tugas kosong
+              Kosong
             </div>
           ) : (
             displayTasks.map((task, idx) => (

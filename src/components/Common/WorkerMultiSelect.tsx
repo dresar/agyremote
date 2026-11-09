@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { ChevronDown, Search, Check, Users } from 'lucide-react';
+import { fetchWorkers } from '../../services/api.ts';
 
 interface WorkerMultiSelectProps {
   selectedWorkers: string[];
@@ -9,18 +10,31 @@ interface WorkerMultiSelectProps {
   placeholder?: string;
 }
 
-const DEFAULT_WORKERS = Array.from({ length: 15 }, (_, i) => `agy${String(i + 1).padStart(2, '0')}`);
-
 export const WorkerMultiSelect: React.FC<WorkerMultiSelectProps> = ({
   selectedWorkers,
   onChange,
-  allWorkers = DEFAULT_WORKERS,
+  allWorkers: propWorkers,
   className = '',
-  placeholder = 'Pilih Worker'
+  placeholder = 'Worker'
 }) => {
+  const [internalWorkers, setInternalWorkers] = useState<string[]>([]);
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
   const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (propWorkers && propWorkers.length > 0) {
+      setInternalWorkers(propWorkers);
+    } else {
+      fetchWorkers()
+        .then((data) => {
+          if (data && data.length > 0) {
+            setInternalWorkers(data.map((w) => w.id));
+          }
+        })
+        .catch(() => {});
+    }
+  }, [propWorkers]);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -36,11 +50,13 @@ export const WorkerMultiSelect: React.FC<WorkerMultiSelectProps> = ({
     };
   }, [isOpen]);
 
-  const filteredWorkers = allWorkers.filter((w) =>
+  const activeWorkers = (propWorkers && propWorkers.length > 0) ? propWorkers : internalWorkers;
+
+  const filteredWorkers = activeWorkers.filter((w) =>
     w.toLowerCase().includes(search.toLowerCase())
   );
 
-  const isAllSelected = allWorkers.length > 0 && selectedWorkers.length === allWorkers.length;
+  const isAllSelected = activeWorkers.length > 0 && selectedWorkers.length === activeWorkers.length;
 
   const handleToggleWorker = (workerId: string) => {
     if (selectedWorkers.includes(workerId)) {
@@ -51,7 +67,7 @@ export const WorkerMultiSelect: React.FC<WorkerMultiSelectProps> = ({
   };
 
   const handleSelectAll = () => {
-    onChange([...allWorkers]);
+    onChange([...activeWorkers]);
   };
 
   const handleClearAll = () => {
@@ -60,9 +76,9 @@ export const WorkerMultiSelect: React.FC<WorkerMultiSelectProps> = ({
 
   const getTriggerText = () => {
     if (selectedWorkers.length === 0) return placeholder;
-    if (isAllSelected) return `Semua Worker (${allWorkers.length})`;
-    if (selectedWorkers.length === 1) return `${selectedWorkers[0].toUpperCase()} dipilih`;
-    return `${selectedWorkers.length} Worker dipilih`;
+    if (isAllSelected) return `Semua (${activeWorkers.length})`;
+    if (selectedWorkers.length === 1) return selectedWorkers[0].toUpperCase();
+    return `${selectedWorkers.length} dipilih`;
   };
 
   return (
@@ -91,7 +107,7 @@ export const WorkerMultiSelect: React.FC<WorkerMultiSelectProps> = ({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari worker..."
+              placeholder="Cari..."
               className="w-full pl-8 pr-2.5 py-1.5 rounded-lg bg-[#0e0f17] border border-[#232535] text-xs font-mono text-zinc-200 focus:outline-none focus:border-blue-500"
             />
           </div>
@@ -102,7 +118,7 @@ export const WorkerMultiSelect: React.FC<WorkerMultiSelectProps> = ({
               onClick={handleSelectAll}
               className="text-blue-400 hover:text-blue-300 cursor-pointer"
             >
-              Pilih Semua
+              Semua
             </button>
             <button
               type="button"
@@ -142,7 +158,7 @@ export const WorkerMultiSelect: React.FC<WorkerMultiSelectProps> = ({
             })}
             {filteredWorkers.length === 0 && (
               <div className="py-2 text-center text-xs font-mono text-zinc-500">
-                Worker tidak ditemukan
+                Kosong
               </div>
             )}
           </div>

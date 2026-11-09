@@ -10,7 +10,7 @@ import {
   X,
   AlertCircle
 } from 'lucide-react';
-import { fetchSkillDetail, saveSkill, enhancePromptApi } from '../../services/api.ts';
+import { fetchSkillDetail, saveSkill, enhancePromptApi, fetchWorkers } from '../../services/api.ts';
 import { WorkerMultiSelect } from '../Common/WorkerMultiSelect.tsx';
 import { MarkdownMessageView } from './MarkdownMessageView.tsx';
 
@@ -20,20 +20,20 @@ interface SkillEditorPageProps {
   onSaved?: () => void;
 }
 
-const ALL_WORKERS = Array.from({ length: 15 }, (_, i) => `agy${String(i + 1).padStart(2, '0')}`);
-
 export const SkillEditorPage: React.FC<SkillEditorPageProps> = ({
   skillName,
   onBack,
   onSaved
 }) => {
   const isNew = !skillName || skillName === 'new';
-  const [name, setName] = useState(isNew ? '' : skillName);
+  const decodedInitial = isNew ? '' : decodeSkillName(skillName);
+  const [name, setName] = useState(decodedInitial);
   const [description, setDescription] = useState('');
   const [content, setContent] = useState(
-    '# Nama Skill\n\nInstruksi operasional worker Antigravity.\n\n## Aturan Baku\n1. Patuhi standar penulisan kode.\n2. Terapkan efisiensi token.'
+    '# Skill\n\nInstruksi operasional worker Antigravity.\n\n## Aturan\n1. Patuhi standar penulisan kode.\n2. Terapkan efisiensi token.'
   );
-  const [selectedWorkers, setSelectedWorkers] = useState<string[]>(ALL_WORKERS);
+  const [allWorkers, setAllWorkers] = useState<string[]>([]);
+  const [selectedWorkers, setSelectedWorkers] = useState<string[]>([]);
 
   const [loading, setLoading] = useState(!isNew);
   const [saving, setSaving] = useState(false);
@@ -44,9 +44,24 @@ export const SkillEditorPage: React.FC<SkillEditorPageProps> = ({
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   useEffect(() => {
+    fetchWorkers()
+      .then((data) => {
+        if (data && data.length > 0) {
+          const ids = data.map((w) => w.id);
+          setAllWorkers(ids);
+          if (isNew) {
+            setSelectedWorkers(ids);
+          }
+        }
+      })
+      .catch(() => {});
+  }, [isNew]);
+
+  useEffect(() => {
     if (!isNew && skillName) {
       setLoading(true);
-      fetchSkillDetail(skillName)
+      const target = decodeSkillName(skillName);
+      fetchSkillDetail(target)
         .then((res) => {
           setName(res.name);
           setDescription(res.description || '');
@@ -56,7 +71,7 @@ export const SkillEditorPage: React.FC<SkillEditorPageProps> = ({
           }
         })
         .catch(() => {
-          setNotice({ type: 'err', text: 'Gagal memuat detail skill' });
+          setNotice({ type: 'err', text: 'Gagal' });
         })
         .finally(() => setLoading(false));
     }
@@ -70,7 +85,7 @@ export const SkillEditorPage: React.FC<SkillEditorPageProps> = ({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
-      showNotice('err', 'Nama skill wajib diisi');
+      showNotice('err', 'Nama wajib');
       return;
     }
     setSaving(true);
@@ -81,10 +96,10 @@ export const SkillEditorPage: React.FC<SkillEditorPageProps> = ({
         content: content.trim(),
         targetWorkers: selectedWorkers
       });
-      showNotice('ok', 'Skill berhasil disimpan');
+      showNotice('ok', 'Tersimpan');
       onSaved?.();
     } catch (err: any) {
-      showNotice('err', err?.message || 'Gagal menyimpan skill');
+      showNotice('err', err?.message || 'Gagal');
     } finally {
       setSaving(false);
     }
@@ -101,10 +116,10 @@ export const SkillEditorPage: React.FC<SkillEditorPageProps> = ({
           after: res.enhancedPrompt
         });
       } else {
-        showNotice('err', 'AI tidak menghasilkan teks baru');
+        showNotice('err', 'Gagal');
       }
     } catch (err: any) {
-      showNotice('err', err?.message || 'Gagal menyempurnakan skill');
+      showNotice('err', err?.message || 'Gagal');
     } finally {
       setEnhancing(false);
     }
@@ -114,7 +129,7 @@ export const SkillEditorPage: React.FC<SkillEditorPageProps> = ({
     if (aiDiff) {
       setContent(aiDiff.after);
       setAiDiff(null);
-      showNotice('ok', 'Penyempurnaan AI diterapkan');
+      showNotice('ok', 'Diterapkan');
     }
   };
 
@@ -126,7 +141,6 @@ export const SkillEditorPage: React.FC<SkillEditorPageProps> = ({
     return (
       <div className="py-20 flex flex-col items-center justify-center gap-3">
         <Loader2 className="w-6 h-6 text-purple-400 animate-spin" />
-        <p className="text-xs font-mono text-zinc-500">Memuat editor...</p>
       </div>
     );
   }
@@ -145,11 +159,8 @@ export const SkillEditorPage: React.FC<SkillEditorPageProps> = ({
           </button>
           <div>
             <h1 className="text-base font-bold text-zinc-100 font-mono tracking-tight">
-              {isNew ? 'Tambah Skill Baru' : `Edit ${name}`}
+              {isNew ? 'Tambah' : name}
             </h1>
-            <p className="text-[11px] font-mono text-zinc-400">
-              Instruksi SKILL.md Antigravity
-            </p>
           </div>
         </div>
 
@@ -165,7 +176,7 @@ export const SkillEditorPage: React.FC<SkillEditorPageProps> = ({
             ) : (
               <Sparkles className="w-4 h-4 text-purple-400" />
             )}
-            <span>Perbaiki AI</span>
+            <span>AI</span>
           </button>
 
           <button
@@ -207,7 +218,7 @@ export const SkillEditorPage: React.FC<SkillEditorPageProps> = ({
             <div className="flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-purple-400" />
               <span className="text-xs font-bold font-mono text-purple-300">
-                Pratinjau Penyempurnaan AI
+                Diff
               </span>
             </div>
             <div className="flex items-center gap-2">
@@ -225,7 +236,7 @@ export const SkillEditorPage: React.FC<SkillEditorPageProps> = ({
                 className="min-h-[38px] px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-mono flex items-center gap-1 cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
-                <span>Tolak</span>
+                <span>Batal</span>
               </button>
             </div>
           </div>
@@ -250,38 +261,39 @@ export const SkillEditorPage: React.FC<SkillEditorPageProps> = ({
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         <div>
           <label className="block text-[11px] font-mono text-zinc-400 mb-1">
-            Nama Skill
+            Nama
           </label>
           <input
             type="text"
             value={name}
             disabled={!isNew}
             onChange={(e) => setName(e.target.value)}
-            placeholder="contoh: code-auditor"
+            placeholder="nama"
             className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#12131b] border border-[#232535] text-xs font-mono text-zinc-200 focus:outline-none focus:border-blue-500 disabled:opacity-60"
           />
         </div>
 
         <div>
           <label className="block text-[11px] font-mono text-zinc-400 mb-1">
-            Target Worker
+            Target
           </label>
           <WorkerMultiSelect
             selectedWorkers={selectedWorkers}
             onChange={setSelectedWorkers}
+            allWorkers={allWorkers}
           />
         </div>
       </div>
 
       <div>
         <label className="block text-[11px] font-mono text-zinc-400 mb-1">
-          Deskripsi Singkat
+          Deskripsi
         </label>
         <input
           type="text"
           value={description}
           onChange={(e) => setDescription(e.target.value)}
-          placeholder="Ringkasan fungsi skill..."
+          placeholder="Deskripsi..."
           className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#12131b] border border-[#232535] text-xs font-mono text-zinc-200 focus:outline-none focus:border-blue-500"
         />
       </div>
@@ -321,15 +333,15 @@ export const SkillEditorPage: React.FC<SkillEditorPageProps> = ({
           }`}
         >
           <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400">
-            <span>Editor Markdown</span>
-            <span>{content.length} karakter</span>
+            <span>Editor</span>
+            <span>{content.length}</span>
           </div>
           <textarea
             value={content}
             onChange={(e) => setContent(e.target.value)}
             rows={20}
             className="w-full p-3.5 rounded-2xl bg-[#0d0e14] border border-[#242636] text-xs font-mono text-zinc-200 focus:outline-none focus:border-blue-500 resize-y leading-relaxed min-h-[340px]"
-            placeholder="Tulis instruksi Markdown SKILL.md..."
+            placeholder="SKILL.md..."
           />
         </div>
 
@@ -339,8 +351,7 @@ export const SkillEditorPage: React.FC<SkillEditorPageProps> = ({
           }`}
         >
           <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400">
-            <span>Live Pratinjau</span>
-            <span>Rendered</span>
+            <span>Preview</span>
           </div>
           <div className="p-4 rounded-2xl bg-[#0d0e14] border border-[#242636] min-h-[340px] max-h-[600px] overflow-y-auto leading-relaxed">
             <MarkdownMessageView content={content} />
@@ -350,3 +361,11 @@ export const SkillEditorPage: React.FC<SkillEditorPageProps> = ({
     </div>
   );
 };
+
+function decodeSkillName(name: string): string {
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return name;
+  }
+}

@@ -736,7 +736,7 @@ export const PromptPage: React.FC<PromptPageProps> = ({
                     className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[#1d1f30] text-zinc-200 text-left cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span>Percakapan Baru</span>
+                    <span>Baru</span>
                   </button>
                   <button
                     onClick={() => {
@@ -746,7 +746,7 @@ export const PromptPage: React.FC<PromptPageProps> = ({
                     className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[#1d1f30] text-zinc-200 text-left cursor-pointer"
                   >
                     <Copy className="w-3.5 h-3.5" />
-                    <span>Salin ID Chat</span>
+                    <span>Salin</span>
                   </button>
                 </div>
               )}
@@ -762,11 +762,11 @@ export const PromptPage: React.FC<PromptPageProps> = ({
           <div className="shrink-0 m-2 p-2.5 rounded-xl bg-amber-950/40 border border-amber-800/60 flex items-center justify-between gap-2 shadow-lg">
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
-              <span className="text-xs text-amber-200 font-medium">Worker belum login Google OAuth</span>
+              <span className="text-xs text-amber-200 font-medium">Offline</span>
             </div>
             <button
               onClick={() => onActivate?.(worker)}
-              className="btn-deep-primary px-3 py-1 text-xs font-semibold"
+              className="btn-deep-primary px-3 py-1 text-xs font-semibold cursor-pointer"
             >
               Hubungkan
             </button>

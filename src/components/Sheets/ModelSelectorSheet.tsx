@@ -139,7 +139,7 @@ export const ModelSelectorSheet: React.FC<ModelSelectorSheetProps> = ({
           >
             <div className="flex items-center gap-2.5">
               <BarChart2 className="w-4 h-4 text-blue-400" />
-              <span className="font-semibold text-zinc-100">View Usage</span>
+              <span className="font-semibold text-zinc-100">Usage</span>
             </div>
             <ChevronRight className="w-4 h-4 text-zinc-500" />
           </button>

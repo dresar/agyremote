@@ -3,13 +3,12 @@ import {
   ArrowLeft,
   Save,
   Sparkles,
-  AlertTriangle,
   Edit3,
   Eye,
   Check,
   X,
   Loader2,
-  ShieldAlert
+  AlertTriangle
 } from 'lucide-react';
 import { getStoredRule, setStoredRule } from './RulesPage.tsx';
 import { enhancePromptApi } from '../../services/api.ts';
@@ -48,10 +47,10 @@ export const RulesEditorPage: React.FC<RulesEditorPageProps> = ({
     setSaving(true);
     try {
       setStoredRule(scope, content);
-      showNotice('ok', 'Rules berhasil disimpan');
+      showNotice('ok', 'Tersimpan');
       onSaved?.();
     } catch {
-      showNotice('err', 'Gagal menyimpan rules');
+      showNotice('err', 'Gagal');
     } finally {
       setSaving(false);
     }
@@ -68,10 +67,10 @@ export const RulesEditorPage: React.FC<RulesEditorPageProps> = ({
           after: res.enhancedPrompt
         });
       } else {
-        showNotice('err', 'AI tidak menghasilkan teks baru');
+        showNotice('err', 'Gagal');
       }
     } catch (err: any) {
-      showNotice('err', err?.message || 'Gagal menyempurnakan rules');
+      showNotice('err', err?.message || 'Gagal');
     } finally {
       setEnhancing(false);
     }
@@ -81,7 +80,7 @@ export const RulesEditorPage: React.FC<RulesEditorPageProps> = ({
     if (aiDiff) {
       setContent(aiDiff.after);
       setAiDiff(null);
-      showNotice('ok', 'Penyempurnaan AI diterapkan');
+      showNotice('ok', 'Diterapkan');
     }
   };
 
@@ -103,11 +102,8 @@ export const RulesEditorPage: React.FC<RulesEditorPageProps> = ({
           </button>
           <div>
             <h1 className="text-base font-bold text-zinc-100 font-mono tracking-tight">
-              Edit {isGlobal ? 'Global Rules' : 'Project Rules'}
+              Edit {isGlobal ? 'Global' : 'Project'}
             </h1>
-            <p className="text-[11px] font-mono text-zinc-400">
-              Konfigurasi kebijakan direktori {scope}
-            </p>
           </div>
         </div>
 
@@ -123,7 +119,7 @@ export const RulesEditorPage: React.FC<RulesEditorPageProps> = ({
             ) : (
               <Sparkles className="w-4 h-4 text-purple-400" />
             )}
-            <span>Perbaiki AI</span>
+            <span>AI</span>
           </button>
 
           <button
@@ -139,13 +135,6 @@ export const RulesEditorPage: React.FC<RulesEditorPageProps> = ({
             )}
             <span>Simpan</span>
           </button>
-        </div>
-      </div>
-
-      <div className="p-3.5 rounded-2xl bg-amber-950/30 border border-amber-500/40 text-xs font-mono text-amber-200 flex items-start gap-2.5">
-        <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-        <div className="leading-relaxed">
-          <strong className="text-amber-300">Peringatan Kritis:</strong> Perubahan rules akan langsung memengaruhi cara agent mengeksekusi perintah. Jaga agar aturan tetap deklaratif, ringkas, dan tidak kontradiktif.
         </div>
       </div>
 
@@ -172,7 +161,7 @@ export const RulesEditorPage: React.FC<RulesEditorPageProps> = ({
             <div className="flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-purple-400" />
               <span className="text-xs font-bold font-mono text-purple-300">
-                Pratinjau Penyempurnaan AI
+                Diff
               </span>
             </div>
             <div className="flex items-center gap-2">
@@ -190,7 +179,7 @@ export const RulesEditorPage: React.FC<RulesEditorPageProps> = ({
                 className="min-h-[38px] px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-mono flex items-center gap-1 cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
-                <span>Tolak</span>
+                <span>Batal</span>
               </button>
             </div>
           </div>
@@ -247,15 +236,15 @@ export const RulesEditorPage: React.FC<RulesEditorPageProps> = ({
           }`}
         >
           <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400">
-            <span>Editor Rules Markdown</span>
-            <span>{content.length} karakter</span>
+            <span>Editor</span>
+            <span>{content.length}</span>
           </div>
           <textarea
             value={content}
             onChange={(e) => setContent(e.target.value)}
             rows={20}
             className="w-full p-3.5 rounded-2xl bg-[#0d0e14] border border-[#242636] text-xs font-mono text-zinc-200 focus:outline-none focus:border-blue-500 resize-y leading-relaxed min-h-[340px]"
-            placeholder="Tulis aturan sistem..."
+            placeholder="Rules..."
           />
         </div>
 
@@ -265,8 +254,7 @@ export const RulesEditorPage: React.FC<RulesEditorPageProps> = ({
           }`}
         >
           <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400">
-            <span>Live Pratinjau</span>
-            <span>Rendered</span>
+            <span>Preview</span>
           </div>
           <div className="p-4 rounded-2xl bg-[#0d0e14] border border-[#242636] min-h-[340px] max-h-[600px] overflow-y-auto leading-relaxed">
             <MarkdownMessageView content={content} />

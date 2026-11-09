@@ -30,8 +30,6 @@ interface SkillManagerModalProps {
   initialWorkerId?: string;
 }
 
-const ALL_WORKERS = Array.from({ length: 15 }, (_, i) => `agy${String(i + 1).padStart(2, '0')}`);
-
 export const SkillManagerModal: React.FC<SkillManagerModalProps> = ({
   isOpen,
   onClose,
@@ -39,12 +37,13 @@ export const SkillManagerModal: React.FC<SkillManagerModalProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'list' | 'create' | 'npx' | 'upload'>('list');
   const [skills, setSkills] = useState<SkillItem[]>([]);
+  const [allWorkers, setAllWorkers] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterWorker, setFilterWorker] = useState<string>(initialWorkerId || 'all');
 
   const [selectedWorkers, setSelectedWorkers] = useState<string[]>(
-    initialWorkerId ? [initialWorkerId] : ALL_WORKERS
+    initialWorkerId ? [initialWorkerId] : []
   );
 
   const [createName, setCreateName] = useState('');
@@ -69,6 +68,12 @@ export const SkillManagerModal: React.FC<SkillManagerModalProps> = ({
     fetchSkills()
       .then((res) => {
         setSkills(res.skills || []);
+        if (res.workers && res.workers.length > 0) {
+          setAllWorkers(res.workers);
+          if (!initialWorkerId) {
+            setSelectedWorkers((prev) => (prev.length === 0 ? res.workers : prev));
+          }
+        }
       })
       .catch(() => {})
       .finally(() => setLoading(false));
@@ -84,10 +89,10 @@ export const SkillManagerModal: React.FC<SkillManagerModalProps> = ({
 
   const toggleWorkerSelection = (w: string) => {
     if (w === 'all') {
-      if (selectedWorkers.length === ALL_WORKERS.length) {
+      if (selectedWorkers.length === allWorkers.length) {
         setSelectedWorkers([]);
       } else {
-        setSelectedWorkers([...ALL_WORKERS]);
+        setSelectedWorkers([...allWorkers]);
       }
       return;
     }
@@ -324,11 +329,11 @@ export const SkillManagerModal: React.FC<SkillManagerModalProps> = ({
                 onClick={() => toggleWorkerSelection('all')}
                 className="text-blue-400 hover:underline cursor-pointer text-[10px]"
               >
-                {selectedWorkers.length === ALL_WORKERS.length ? 'Batal Semua' : 'Pilih Semua'}
+                {selectedWorkers.length === allWorkers.length ? 'Batal Semua' : 'Pilih Semua'}
               </button>
             </div>
             <div className="flex flex-wrap gap-1">
-              {ALL_WORKERS.map((w) => {
+              {allWorkers.map((w) => {
                 const active = selectedWorkers.includes(w);
                 return (
                   <button
@@ -359,7 +364,7 @@ export const SkillManagerModal: React.FC<SkillManagerModalProps> = ({
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Cari nama atau deskripsi..."
+                    placeholder="Cari..."
                     className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-[#0d0e15] border border-[#232536] text-xs text-zinc-100 font-mono placeholder:text-zinc-600 focus:outline-none focus:border-blue-500"
                   />
                 </div>
@@ -369,8 +374,8 @@ export const SkillManagerModal: React.FC<SkillManagerModalProps> = ({
                   onChange={(e) => setFilterWorker(e.target.value)}
                   className="px-3 py-1.5 rounded-xl bg-[#0d0e15] border border-[#232536] text-xs text-zinc-300 font-mono focus:outline-none cursor-pointer"
                 >
-                  <option value="all">Semua Worker</option>
-                  {ALL_WORKERS.map((w) => (
+                  <option value="all">Semua</option>
+                  {allWorkers.map((w) => (
                     <option key={w} value={w}>
                       {w.toUpperCase()}
                     </option>

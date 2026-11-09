@@ -1,28 +1,40 @@
-# CONTEXT: Exact AGY Agent Activity SVG Animation Spec
+# CONTEXT: AGYREMOTE ULTRA-MINIMALIST, ICON-CENTRIC SAAS REDESIGN
 
-## 1. Problem Statement
-Animasi SVG sebelumnya tidak persis dengan spesifikasi referensi pengguna:
-- Gambar 1 menunjukkan emblem rounded square berlatar belakang gradasi biru tua transparan dengan border `rgba(57,136,255,.48)`.
-- Di dalamnya terdapat dua layer lingkaran/halo:
-  - Lingkaran luar/dalam `core-ring` berputar halus (`cx=20 cy=20 r=15` dengan `stroke-dasharray="2 5"` atau titik-titik radial jam).
-  - Waveform electrocardiogram/energy pulse di tengah: `d="M4 21h6l4-11 7 21 5-14 3 4h7"`.
-  - Stroke: `stroke-width: 2.6`, `stroke-dasharray: 9 5`, dan animasi bergerak mengalir `waveFlow` (`to { stroke-dashoffset: -28; }`).
-  - Efek halo bertingkat di luar emblem (`::before` dan `::after` dengan ekspansi `scale(1.28)` dan `opacity: 0` pada delay 1.4s).
-  - Status live-dot hijau dengan pulse radial lembut (`dotPulse`).
+## 1. Visi Desain & Aturan Mutlak
+1. **ULTRA-MINIMALIST & ICON-CENTRIC**:
+   - Kurangi teks secara drastis. Gunakan label MAKSIMAL 1 KATA jika memungkinkan:
+     * Navigasi/Tab: Chat, Skill, Rules, Usage, Model, Logs, Settings, Overview
+     * Status: Online, Offline, Bekerja, Siap, Selesai, Gagal
+     * Aksi: Mulai, Mati, Simpan, Edit, Hapus, Buka, Batal, Refresh
+   - Hapus SEMUA kalimat penjelasan, paragraf pengantar, deskripsi fitur redundan, dan subtitle berulang.
+   - Jangan ada 2 kalimat yang mengulang makna sama di tempat yang sama.
+   - Gunakan tooltip untuk detail ikon jika diperlukan, bukan teks panjang di dalam card.
 
-## 2. Requirement
-Ganti dan sempurnakan `src/components/Common/AGYAgentVisual.tsx`:
-1. Masukkan kode CSS dan SVG persis seperti referensi HTML/CSS pengguna:
-   - Waveform path: `M4 21h6l4-11 7 21 5-14 3 4h7`
-   - Core ring berputar: `<circle class="core-ring" cx="20" cy="20" r="15" stroke-dasharray="2 5" />`
-   - Keyframes:
-     ```css
-     @keyframes waveFlow { to { stroke-dashoffset: -28; } }
-     @keyframes rotate { to { transform: rotate(360deg); } }
-     @keyframes halo { 0% { transform: scale(.92); opacity: .7; } 100% { transform: scale(1.28); opacity: 0; } }
-     @keyframes dotPulse { 0% { box-shadow: 0 0 0 0 rgba(0,214,160,.48); } 70% { box-shadow: 0 0 0 7px rgba(0,214,160,0); } 100% { box-shadow: 0 0 0 0 rgba(0,214,160,0); } }
-     @keyframes breathe { 0%, 100% { transform: scale(.98); opacity: .25; } 50% { transform: scale(1.09); opacity: .65; } }
-     ```
-2. Pastikan prop size fleksibel (`sm`: 36px, `md`: 50px, `lg`: 58px) dan state mencakup `working`, `idle`/`online`, dan `offline`.
-3. Standar: **NOKOMEN** (Zero comments di kode).
-4. Build frontend: `npm run build:frontend`.
+2. **PERBAIKAN SKILL URL ENCODING & EDIT/CREATE**:
+   - Bug fix rute `/skills/:name`: gunakan `decodeURIComponent(name)` saat fetch ke API dan encode saat push URL, sehingga nama seperti `Flaky%20Test%20Analyzer` atau `QA Automation Engineer` dapat dibuka, diedit, dan disimpan dengan benar tanpa 404.
+   - Editor Markdown: desktop split view, mobile tab. Fitur "Perbaiki AI" via `/api/prompt/enhance` dengan preview diff.
+
+3. **DROPDOWN MULTI-SELECT WORKER DINAMIS (ANTI-HARDCODE AGY15)**:
+   - Di tab Logs, Overview, dan Settings: jangan pernah hardcode AGY01-AGY15.
+   - Ambil daftar worker dinamis dari backend (`/api/workers`). Dukung jumlah worker dinamis (AGY01 s/d AGY30+).
+   - Searchable dropdown multi-select dengan opsi "Pilih Semua", ringkasan ringkas "X dipilih", dan checkbox.
+
+4. **KONTROL DAYA WORKER (MULAI / MATI)**:
+   - Sederhanakan kontrol klaster: tombol "Mulai" dan "Mati" dengan ikon Play/Square yang tegas.
+   - Kontrol per-worker: tombol power ikonik dengan status riil.
+
+5. **SETTINGS API KEYS FORM**:
+   - Redesign form penambahan API key: minimalis, label 1 kata (Provider, Key, Label), toggle show/hide secret, samarkan key (`sk-...abc`), simpan tanpa kebocoran secret ke log.
+
+6. **CHAT MODEL & REAL USAGE AUDIT**:
+   - Di `ModelUsagePopover.tsx` & `ModelSelectorSheet.tsx`:
+     - Tampilkan model resmi hasil query / backend, default `gemini-3.8-flash-high`.
+     - Tampilkan usage kuota riil dari `/api/workers/{id}/usage`, skeleton/loading saat fetch, dan tanda `—` jika data belum ada (NO dummy fallback 20%/91%).
+     - Tambahkan tombol refresh manual berbentuk ikon kecil di popover usage.
+
+7. **RESPONSIVE MOBILE 100%**:
+   - Zero horizontal overflow pada layar 320px–430px.
+   - Touch target minimal 44px. Monospace terminal di container scrollable.
+
+8. **STANDAR NOKOMEN**:
+   - Zero comments (NOKOMEN) pada seluruh file TS/TSX dan CSS.

@@ -134,7 +134,7 @@ export const WorkerCard: React.FC<WorkerCardProps> = ({
                   className="w-full px-3 py-2 text-left text-zinc-200 hover:bg-[#222538] flex items-center gap-2 cursor-pointer"
                 >
                   <Power className={`w-3.5 h-3.5 ${isDaemonActive ? 'text-rose-400' : 'text-emerald-400'}`} />
-                  <span>{isDaemonActive ? 'Matikan' : 'Hidupkan'}</span>
+                  <span>{isDaemonActive ? 'Mati' : 'Mulai'}</span>
                 </button>
               )}
 
@@ -185,7 +185,7 @@ export const WorkerCard: React.FC<WorkerCardProps> = ({
           ) : isDaemonActive ? (
             <span className="text-emerald-400 font-medium flex items-center gap-1">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-              <span>Aktif</span>
+              <span>Online</span>
             </span>
           ) : isAuth ? (
             <span className="text-zinc-500 font-medium flex items-center gap-1">

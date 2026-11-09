@@ -128,7 +128,11 @@ export const App: React.FC = () => {
       setPromptingWorker(null);
       setIsTabBarVisible(true);
       if (parts[1]) {
-        setActiveSkillName(decodeURIComponent(parts[1]));
+        try {
+          setActiveSkillName(decodeURIComponent(parts.slice(1).join('/')));
+        } catch {
+          setActiveSkillName(parts.slice(1).join('/'));
+        }
         setCurrentRoute('skill_editor');
       } else {
         setActiveSkillName(undefined);
@@ -334,28 +338,22 @@ export const App: React.FC = () => {
 
   const getHeaderTitle = () => {
     if (promptingWorker) {
-      if (activeConversation?.title) {
-        return activeConversation.title;
-      }
-      if (activeFolder?.name) {
-        return `${promptingWorker.id.toUpperCase()} • ${activeFolder.name}`;
-      }
-      return `${promptingWorker.id.toUpperCase()} • Remote Task`;
+      return promptingWorker.id.toUpperCase();
     }
     if (workspaceWorker) {
-      return `${workspaceWorker.id.toUpperCase()} • Workspace & Chat`;
+      return workspaceWorker.id.toUpperCase();
     }
     if (currentRoute === 'skills') {
-      return 'Manajemen Skill';
+      return 'Skill';
     }
     if (currentRoute === 'skill_editor') {
-      return activeSkillName === 'new' ? 'Tambah Skill' : `Skill: ${activeSkillName}`;
+      return 'Skill';
     }
     if (currentRoute === 'rules') {
-      return 'Daftar Rules';
+      return 'Rules';
     }
     if (currentRoute === 'rules_editor') {
-      return activeRuleScope === 'global' ? 'Global Rules' : 'Project Rules';
+      return 'Rules';
     }
     switch (activeTab) {
       case 'overview':

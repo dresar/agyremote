@@ -73,14 +73,18 @@ export const UsageSheet: React.FC<UsageSheetProps> = ({
     return `${gb.toFixed(1)} GB`;
   };
 
-  const CircularRing: React.FC<{ percent: number; color?: string; size?: number }> = ({
+  const CircularRing: React.FC<{ percent: number | null; color?: string; size?: number }> = ({
     percent,
     color = '#10b981',
     size = 18
   }) => {
+    if (percent === null || isNaN(percent)) {
+      return <span className="text-zinc-500 text-xs font-mono">—</span>;
+    }
     const radius = 7;
     const circumference = 2 * Math.PI * radius;
-    const strokeDashoffset = circumference - (percent / 100) * circumference;
+    const clamped = Math.max(0, Math.min(100, percent));
+    const strokeDashoffset = circumference - (clamped / 100) * circumference;
 
     return (
       <svg width={size} height={size} viewBox="0 0 20 20" className="rotate-[-90deg]">
@@ -108,17 +112,17 @@ export const UsageSheet: React.FC<UsageSheetProps> = ({
   };
 
   const selectedWorkerObj = workers.find((w) => w.id === selectedWorkerId);
-  const memPct = Math.round(vitals?.memory?.percent || 51);
-  const diskPct = Math.round(vitals?.disk?.percent || 89);
-  const cpuPct = Math.min(100, Math.round(((vitals?.cpu?.load1 || 1.2) / (vitals?.cpu?.cores || 2)) * 100));
+  const memPct = Math.round(vitals?.memory?.percent || 0);
+  const diskPct = Math.round(vitals?.disk?.percent || 0);
+  const cpuPct = Math.min(100, Math.round(((vitals?.cpu?.load1 || 0) / (vitals?.cpu?.cores || 2)) * 100));
 
-  const geminiWeeklyLeft = usageData?.gemini?.weeklyPercentLeft ?? 56;
-  const geminiWeeklyReset = usageData?.gemini?.weeklyReset ?? '3d 21h';
-  const geminiFiveHourLeft = usageData?.gemini?.fiveHourPercentLeft ?? 88;
-  const geminiFiveHourReset = usageData?.gemini?.fiveHourReset ?? '4h 7m';
+  const geminiWeeklyLeft = usageData?.gemini?.weeklyPercentLeft !== undefined ? usageData.gemini.weeklyPercentLeft : null;
+  const geminiWeeklyReset = usageData?.gemini?.weeklyReset || '—';
+  const geminiFiveHourLeft = usageData?.gemini?.fiveHourPercentLeft !== undefined ? usageData.gemini.fiveHourPercentLeft : null;
+  const geminiFiveHourReset = usageData?.gemini?.fiveHourReset || '—';
 
-  const claudeWeeklyLeft = usageData?.claudeGpt?.weeklyPercentLeft ?? 100;
-  const claudeFiveHourLeft = usageData?.claudeGpt?.fiveHourPercentLeft ?? 100;
+  const claudeWeeklyLeft = usageData?.claudeGpt?.weeklyPercentLeft !== undefined ? usageData.claudeGpt.weeklyPercentLeft : null;
+  const claudeFiveHourLeft = usageData?.claudeGpt?.fiveHourPercentLeft !== undefined ? usageData.claudeGpt.fiveHourPercentLeft : null;
 
   return (
     <BottomSheet isOpen={isOpen} onClose={onClose}>
@@ -233,18 +237,18 @@ export const UsageSheet: React.FC<UsageSheetProps> = ({
 
             <div className="space-y-3 pt-1">
               <h3 className="text-xs font-semibold text-zinc-100 tracking-tight">
-                Gemini Models
+                Gemini
               </h3>
 
               <div className="space-y-3">
                 <div className="flex items-start justify-between">
                   <div>
-                    <div className="text-xs text-zinc-300">Weekly limit</div>
-                    <div className="text-[11px] text-zinc-500 mt-0.5">Resets in {geminiWeeklyReset}</div>
+                    <div className="text-xs text-zinc-300">Weekly</div>
+                    <div className="text-[11px] text-zinc-500 mt-0.5 font-mono">{geminiWeeklyReset}</div>
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-semibold text-zinc-100 font-mono">
-                      {geminiWeeklyLeft}% left
+                      {geminiWeeklyLeft !== null ? `${geminiWeeklyLeft}%` : '—'}
                     </span>
                     <CircularRing percent={geminiWeeklyLeft} color="#10b981" />
                   </div>
@@ -252,12 +256,12 @@ export const UsageSheet: React.FC<UsageSheetProps> = ({
 
                 <div className="flex items-start justify-between">
                   <div>
-                    <div className="text-xs text-zinc-300">5h limit</div>
-                    <div className="text-[11px] text-zinc-500 mt-0.5">Resets in {geminiFiveHourReset}</div>
+                    <div className="text-xs text-zinc-300">5h</div>
+                    <div className="text-[11px] text-zinc-500 mt-0.5 font-mono">{geminiFiveHourReset}</div>
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-semibold text-zinc-100 font-mono">
-                      {geminiFiveHourLeft}% left
+                      {geminiFiveHourLeft !== null ? `${geminiFiveHourLeft}%` : '—'}
                     </span>
                     <CircularRing percent={geminiFiveHourLeft} color="#10b981" />
                   </div>
@@ -267,25 +271,25 @@ export const UsageSheet: React.FC<UsageSheetProps> = ({
 
             <div className="space-y-3 pt-2 border-t border-[#1a1c26]">
               <h3 className="text-xs font-semibold text-zinc-100 tracking-tight">
-                Claude and GPT models
+                Claude / GPT
               </h3>
 
               <div className="space-y-3">
                 <div className="flex items-start justify-between">
-                  <div className="text-xs text-zinc-300">Weekly limit</div>
+                  <div className="text-xs text-zinc-300">Weekly</div>
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-semibold text-zinc-100 font-mono">
-                      {claudeWeeklyLeft}% left
+                      {claudeWeeklyLeft !== null ? `${claudeWeeklyLeft}%` : '—'}
                     </span>
                     <CircularRing percent={claudeWeeklyLeft} color="#10b981" />
                   </div>
                 </div>
 
                 <div className="flex items-start justify-between">
-                  <div className="text-xs text-zinc-300">5h limit</div>
+                  <div className="text-xs text-zinc-300">5h</div>
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-semibold text-zinc-100 font-mono">
-                      {claudeFiveHourLeft}% left
+                      {claudeFiveHourLeft !== null ? `${claudeFiveHourLeft}%` : '—'}
                     </span>
                     <CircularRing percent={claudeFiveHourLeft} color="#10b981" />
                   </div>

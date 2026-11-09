@@ -38,10 +38,8 @@ export interface ProjectFolderMetadata {
 const STORAGE_KEY = 'agy_prompt_enhancer_config_v3';
 
 const DEFAULT_BYNARA_KEYS: ApiKeyItem[] = [];
-// Pool key ByNara: muat dari localStorage (tab Settings) / backend — JANGAN hardcode di repo publik
 
 export const DEFAULT_GEMINI_KEYS: ApiKeyItem[] = [];
-// Pool key Gemini: muat dari localStorage (tab Settings) — JANGAN hardcode di repo publik
 
 const DEFAULT_CONFIG: EnhancerConfig = {
   provider: 'bynara',

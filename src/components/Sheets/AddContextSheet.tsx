@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { BottomSheet } from './BottomSheet.tsx';
+import { fetchWorkers } from '../../services/api.ts';
 import {
   Paperclip,
   Folder,
@@ -93,33 +94,38 @@ export const AddContextSheet: React.FC<AddContextSheetProps> = ({
     '/opt/data/home/agyremote/server'
   ];
 
-  const workersList = Array.from({ length: 15 }, (_, i) => {
-    const num = String(i + 1).padStart(2, '0');
-    return `agy${num}`;
-  });
+  const [workersList, setWorkersList] = useState<string[]>([]);
+
+  useEffect(() => {
+    fetchWorkers()
+      .then((data) => {
+        if (data && data.length > 0) setWorkersList(data.map((w) => w.id));
+      })
+      .catch(() => {});
+  }, []);
 
   const quickActions = [
-    { cmd: '/plan', label: 'Rancang rencana implementasi terstruktur' },
-    { cmd: '/boost', label: 'Optimasi performa & eliminasi bottleneck' },
-    { cmd: '/learn', label: 'Audit codebase & identifikasi pola' },
-    { cmd: '/teamwork', label: 'Sinkronisasi tugas antar worker' },
-    { cmd: '/clean', label: 'Bersihkan komentar redundan & dead code' }
+    { cmd: '/plan', label: 'Rancang rencana' },
+    { cmd: '/boost', label: 'Optimasi performa' },
+    { cmd: '/learn', label: 'Audit codebase' },
+    { cmd: '/teamwork', label: 'Sinkronisasi worker' },
+    { cmd: '/clean', label: 'Bersihkan dead code' }
   ];
 
   const getTitle = () => {
     switch (section) {
       case 'files':
-        return 'Add Context: Files';
+        return 'Files';
       case 'folder':
-        return 'Add Context: Folder';
+        return 'Folder';
       case 'mentions':
-        return 'Add Context: Mentions';
+        return 'Worker';
       case 'actions':
-        return 'Add Context: Actions';
+        return 'Aksi';
       case 'browser':
-        return 'Add Context: Browser';
+        return 'Browser';
       default:
-        return 'Add Context';
+        return 'Konteks';
     }
   };
 

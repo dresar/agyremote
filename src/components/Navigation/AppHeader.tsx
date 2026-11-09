@@ -110,7 +110,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                 className="w-full px-3.5 py-2.5 text-left text-zinc-200 hover:bg-[#202230] flex items-center gap-2.5 transition-colors cursor-pointer"
               >
                 <Sparkles className="w-4 h-4 text-blue-400" />
-                <span>Pilih Model</span>
+                <span>Model</span>
               </button>
 
               <button
@@ -121,7 +121,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                 className="w-full px-3.5 py-2.5 text-left text-zinc-200 hover:bg-[#202230] flex items-center gap-2.5 transition-colors cursor-pointer"
               >
                 <Cpu className="w-4 h-4 text-emerald-400" />
-                <span>Cek Usage</span>
+                <span>Usage</span>
               </button>
 
               <button
@@ -132,7 +132,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                 className="w-full px-3.5 py-2.5 text-left text-zinc-200 hover:bg-[#202230] flex items-center gap-2.5 transition-colors cursor-pointer"
               >
                 <Shield className="w-4 h-4 text-amber-400" />
-                <span>Kelola 15 Worker</span>
+                <span>Worker</span>
               </button>
 
               {onOpenSkills && (
@@ -144,7 +144,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                   className="w-full px-3.5 py-2.5 text-left text-zinc-200 hover:bg-[#202230] flex items-center gap-2.5 transition-colors cursor-pointer"
                 >
                   <Layers className="w-4 h-4 text-purple-400" />
-                  <span>Daftar Skill</span>
+                  <span>Skill</span>
                 </button>
               )}
 
@@ -157,7 +157,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                   className="w-full px-3.5 py-2.5 text-left text-zinc-200 hover:bg-[#202230] flex items-center gap-2.5 transition-colors cursor-pointer"
                 >
                   <Shield className="w-4 h-4 text-emerald-400" />
-                  <span>Daftar Rules</span>
+                  <span>Rules</span>
                 </button>
               )}
 
@@ -172,12 +172,12 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                   {isTabBarVisible ? (
                     <>
                       <EyeOff className="w-4 h-4 text-zinc-400" />
-                      <span>Sembunyikan Menu Bawah</span>
+                      <span>Sembunyikan</span>
                     </>
                   ) : (
                     <>
                       <Eye className="w-4 h-4 text-blue-400" />
-                      <span>Tampilkan Menu Bawah</span>
+                      <span>Tampilkan</span>
                     </>
                   )}
                 </button>

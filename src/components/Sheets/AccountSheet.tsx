@@ -118,7 +118,7 @@ export const AccountSheet: React.FC<AccountSheetProps> = ({
   const sortedWorkers = [...workers].sort((a, b) => a.id.localeCompare(b.id));
 
   return (
-    <BottomSheet isOpen={isOpen} onClose={onClose} title="Kelola Akun Google (15 Worker)">
+    <BottomSheet isOpen={isOpen} onClose={onClose} title="Worker">
       <div className="space-y-3">
         {successMsg && (
           <div className="p-2.5 rounded-md bg-emerald-950/60 border border-emerald-800 text-xs text-emerald-300 flex items-center gap-2">

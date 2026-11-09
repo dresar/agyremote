@@ -52,7 +52,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                   type="button"
                   onClick={onOpenSkills}
                   className="btn-deep px-2.5 py-1.5 rounded-xl text-xs font-mono text-zinc-300 hover:text-white flex items-center gap-1.5 cursor-pointer min-h-[36px]"
-                  title="Daftar Skill"
+                  title="Skill"
                 >
                   <Layers className="w-3.5 h-3.5 text-purple-400" />
                   <span>Skill</span>
@@ -63,7 +63,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                   type="button"
                   onClick={onOpenRules}
                   className="btn-deep px-2.5 py-1.5 rounded-xl text-xs font-mono text-zinc-300 hover:text-white flex items-center gap-1.5 cursor-pointer min-h-[36px]"
-                  title="Daftar Rules"
+                  title="Rules"
                 >
                   <Shield className="w-3.5 h-3.5 text-emerald-400" />
                   <span>Rules</span>
@@ -73,7 +73,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                 type="button"
                 onClick={onRefresh}
                 className="btn-deep p-2 rounded-xl text-zinc-300 hover:text-white min-h-[36px] min-w-[36px] flex items-center justify-center cursor-pointer"
-                title="Segarkan"
+                title="Refresh"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${loadingVitals || loadingWorkers ? 'animate-spin' : ''}`} />
               </button>
@@ -103,12 +103,12 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
         <div className="flex items-center justify-between px-1">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5 font-mono">
             <Sparkles className="w-3.5 h-3.5 text-blue-400" />
-            <span>Pemrosesan Tugas & Aktivitas</span>
+            <span>Aktivitas</span>
           </h3>
           {runningWorkers.length > 0 && (
             <span className="text-xs text-emerald-400 font-medium font-mono flex items-center gap-1">
               <span className="w-1.5 h-1.5 rounded-[2px] bg-emerald-400 animate-pulse inline-block" />
-              {runningWorkers.length} Aktif
+              {runningWorkers.length}
             </span>
           )}
         </div>
@@ -126,7 +126,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
         ) : (
           <div className="card p-6 rounded-2xl border-[#232535] bg-[#12131a] text-center space-y-2">
             <p className="text-xs text-zinc-400 font-mono">
-              Tidak ada proses aktif. Semua daemon standby.
+              Kosong
             </p>
             {onNavigateToWorkers && (
               <button
@@ -134,7 +134,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                 onClick={onNavigateToWorkers}
                 className="btn-deep-primary px-3 py-1.5 text-xs font-mono font-medium rounded-xl inline-flex items-center gap-1 cursor-pointer"
               >
-                <span>Buka Daftar Worker</span>
+                <span>Buka</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             )}

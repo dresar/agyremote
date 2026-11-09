@@ -224,7 +224,8 @@ export async function fetchSkills(): Promise<{ skills: SkillItem[]; workers: str
 }
 
 export async function fetchSkillDetail(name: string): Promise<SkillDetail> {
-  return apiRequest<SkillDetail>(`/api/skills/${encodeURIComponent(name)}`);
+  const cleanName = decodeURIComponent(name);
+  return apiRequest<SkillDetail>(`/api/skills/${encodeURIComponent(cleanName)}`);
 }
 
 export async function saveSkill(data: {
@@ -251,7 +252,8 @@ export async function installSkill(data: {
 }
 
 export async function deleteSkill(name: string, targetWorkers?: string[]): Promise<{ success: boolean; deletedCount: number }> {
-  return apiRequest<{ success: boolean; deletedCount: number }>(`/api/skills/${encodeURIComponent(name)}`, {
+  const cleanName = decodeURIComponent(name);
+  return apiRequest<{ success: boolean; deletedCount: number }>(`/api/skills/${encodeURIComponent(cleanName)}`, {
     method: 'DELETE',
     body: JSON.stringify({ targetWorkers })
   });

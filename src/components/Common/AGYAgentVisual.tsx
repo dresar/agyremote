@@ -12,261 +12,195 @@ export type AGYAgentState =
   | 'stopped'
   | 'offline';
 
-interface AGYAgentVisualProps {
+export interface AGYAgentVisualProps {
   state?: AGYAgentState | string;
   size?: 'sm' | 'md' | 'lg' | 'xl';
   showLabel?: boolean;
+  showStatus?: boolean;
   className?: string;
 }
 
-const stateConfig: Record<
-  string,
-  {
-    label: string;
-    bg: string;
-    border: string;
-    core: string;
-    halo: string;
-    textColor: string;
-  }
-> = {
-  idle: {
-    label: 'Online',
-    bg: 'bg-blue-950/40',
-    border: 'border-blue-500/40',
-    core: 'bg-blue-500',
-    halo: 'shadow-[0_0_12px_rgba(59,130,246,0.35)]',
-    textColor: 'text-blue-400'
-  },
-  online: {
-    label: 'Online',
-    bg: 'bg-blue-950/40',
-    border: 'border-blue-500/40',
-    core: 'bg-blue-500',
-    halo: 'shadow-[0_0_12px_rgba(59,130,246,0.35)]',
-    textColor: 'text-blue-400'
-  },
-  thinking: {
-    label: 'Thinking',
-    bg: 'bg-indigo-950/50',
-    border: 'border-indigo-500/50',
-    core: 'bg-indigo-400',
-    halo: 'shadow-[0_0_16px_rgba(99,102,241,0.5)]',
-    textColor: 'text-indigo-300'
-  },
-  working: {
-    label: 'Working',
-    bg: 'bg-cyan-950/50',
-    border: 'border-cyan-500/50',
-    core: 'bg-cyan-400',
-    halo: 'shadow-[0_0_16px_rgba(6,182,212,0.5)]',
-    textColor: 'text-cyan-300'
-  },
-  tool_executing: {
-    label: 'Executing',
-    bg: 'bg-amber-950/50',
-    border: 'border-amber-500/50',
-    core: 'bg-amber-400',
-    halo: 'shadow-[0_0_16px_rgba(245,158,11,0.5)]',
-    textColor: 'text-amber-300'
-  },
-  waiting: {
-    label: 'Waiting',
-    bg: 'bg-amber-950/30',
-    border: 'border-amber-500/30',
-    core: 'bg-amber-500',
-    halo: 'shadow-[0_0_10px_rgba(245,158,11,0.25)]',
-    textColor: 'text-amber-400'
-  },
-  completed: {
-    label: 'Completed',
-    bg: 'bg-emerald-950/40',
-    border: 'border-emerald-500/50',
-    core: 'bg-emerald-400',
-    halo: 'shadow-[0_0_14px_rgba(16,185,129,0.4)]',
-    textColor: 'text-emerald-400'
-  },
-  failed: {
-    label: 'Failed',
-    bg: 'bg-rose-950/50',
-    border: 'border-rose-500/50',
-    core: 'bg-rose-500',
-    halo: 'shadow-[0_0_14px_rgba(244,63,94,0.4)]',
-    textColor: 'text-rose-400'
-  },
-  stopped: {
-    label: 'Stopped',
-    bg: 'bg-zinc-900',
-    border: 'border-zinc-700',
-    core: 'bg-zinc-500',
-    halo: '',
-    textColor: 'text-zinc-400'
-  },
-  offline: {
-    label: 'Offline',
-    bg: 'bg-zinc-950',
-    border: 'border-zinc-800',
-    core: 'bg-zinc-700',
-    halo: '',
-    textColor: 'text-zinc-600'
-  }
+const sizeConfig: Record<string, { size: number; radius: number; svgSize: number; dotSize: number }> = {
+  sm: { size: 36, radius: 12, svgSize: 26, dotSize: 7 },
+  md: { size: 50, radius: 16, svgSize: 36, dotSize: 9 },
+  lg: { size: 58, radius: 19, svgSize: 42, dotSize: 10 },
+  xl: { size: 72, radius: 24, svgSize: 52, dotSize: 12 }
 };
 
-const sizeClasses = {
-  sm: 'w-6 h-6 rounded-lg text-xs',
-  md: 'w-9 h-9 rounded-xl text-sm',
-  lg: 'w-12 h-12 rounded-2xl text-base',
-  xl: 'w-16 h-16 rounded-2xl text-lg'
-};
-
-const iconSizes = {
-  sm: 14,
-  md: 20,
-  lg: 26,
-  xl: 34
+const stateLabels: Record<string, { label: string; textClass: string }> = {
+  idle: { label: 'Online', textClass: 'text-blue-400' },
+  online: { label: 'Online', textClass: 'text-blue-400' },
+  thinking: { label: 'Thinking', textClass: 'text-indigo-300' },
+  working: { label: 'Working', textClass: 'text-cyan-300' },
+  tool_executing: { label: 'Executing', textClass: 'text-amber-300' },
+  waiting: { label: 'Waiting', textClass: 'text-amber-400' },
+  completed: { label: 'Completed', textClass: 'text-emerald-400' },
+  failed: { label: 'Failed', textClass: 'text-rose-400' },
+  stopped: { label: 'Stopped', textClass: 'text-zinc-400' },
+  offline: { label: 'Offline', textClass: 'text-zinc-500' }
 };
 
 export const AGYAgentVisual: React.FC<AGYAgentVisualProps> = ({
   state = 'idle',
   size = 'md',
   showLabel = false,
+  showStatus = false,
   className = ''
 }) => {
   const normState = String(state).toLowerCase();
-  const cfg = stateConfig[normState] || stateConfig.idle;
-  const isSm = size === 'sm';
-  const iconPx = iconSizes[size];
+  const cfg = sizeConfig[size] || sizeConfig.md;
+  const labelInfo = stateLabels[normState] || stateLabels.idle;
 
-  const renderVisualContent = () => {
-    switch (normState) {
-      case 'thinking':
-        return (
-          <svg
-            width={iconPx}
-            height={iconPx}
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.2"
-            strokeLinecap="round"
-            className="animate-spin motion-reduce:animate-none text-indigo-300"
-          >
-            <circle cx="12" cy="12" r="9" stroke="currentColor" strokeOpacity="0.2" />
-            <path d="M12 3a9 9 0 0 1 9 9" />
-          </svg>
-        );
-
-      case 'working':
-        return (
-          <div className="flex items-center justify-center gap-0.5 h-full">
-            <span className="w-0.5 h-3 bg-cyan-400 rounded-full animate-[pulse_0.8s_ease-in-out_infinite] motion-reduce:animate-none" />
-            <span className="w-0.5 h-4.5 bg-cyan-300 rounded-full animate-[pulse_0.8s_ease-in-out_0.2s_infinite] motion-reduce:animate-none" />
-            <span className="w-0.5 h-3 bg-cyan-400 rounded-full animate-[pulse_0.8s_ease-in-out_0.4s_infinite] motion-reduce:animate-none" />
-          </div>
-        );
-
-      case 'tool_executing':
-        return (
-          <svg
-            width={iconPx}
-            height={iconPx}
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="animate-pulse motion-reduce:animate-none text-amber-400"
-          >
-            <polyline points="4 17 10 11 4 5" />
-            <line x1="12" y1="19" x2="20" y2="19" />
-          </svg>
-        );
-
-      case 'waiting':
-        return (
-          <div className="flex items-center justify-center gap-1">
-            <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping motion-reduce:animate-none opacity-80" />
-            <span className="w-1.5 h-1.5 rounded-full bg-amber-400 opacity-60" />
-          </div>
-        );
-
-      case 'completed':
-        return (
-          <svg
-            width={iconPx}
-            height={iconPx}
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="text-emerald-400"
-          >
-            <polyline points="20 6 9 17 4 12" />
-          </svg>
-        );
-
-      case 'failed':
-        return (
-          <svg
-            width={iconPx}
-            height={iconPx}
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="text-rose-400"
-          >
-            <line x1="12" y1="8" x2="12" y2="12" />
-            <line x1="12" y1="16" x2="12.01" y2="16" />
-            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
-          </svg>
-        );
-
-      case 'stopped':
-        return (
-          <svg
-            width={iconPx}
-            height={iconPx}
-            viewBox="0 0 24 24"
-            fill="currentColor"
-            className="text-zinc-400"
-          >
-            <rect x="6" y="6" width="12" height="12" rx="2" />
-          </svg>
-        );
-
-      case 'offline':
-        return (
-          <div className="w-2 h-2 rounded-full bg-zinc-600" />
-        );
-
-      case 'idle':
-      case 'online':
-      default:
-        return (
-          <div className="relative flex items-center justify-center">
-            <span className="w-2.5 h-2.5 rounded-full bg-blue-400 animate-pulse motion-reduce:animate-none" />
-            <span className="absolute w-4 h-4 rounded-full border border-blue-400/40 animate-ping motion-reduce:animate-none opacity-40" />
-          </div>
-        );
-    }
-  };
+  const isOffline = normState === 'offline' || normState === 'stopped';
+  const isWorking = normState === 'working' || normState === 'tool_executing' || normState === 'thinking';
 
   return (
     <div className={`inline-flex items-center gap-2 ${className}`}>
+      <style>{`
+        @keyframes waveFlow {
+          to {
+            stroke-dashoffset: -28;
+          }
+        }
+        @keyframes rotate {
+          to {
+            transform: rotate(360deg);
+          }
+        }
+        @keyframes halo {
+          0% {
+            transform: scale(0.92);
+            opacity: 0.7;
+          }
+          100% {
+            transform: scale(1.28);
+            opacity: 0;
+          }
+        }
+        @keyframes dotPulse {
+          0% {
+            box-shadow: 0 0 0 0 rgba(0, 214, 160, 0.48);
+          }
+          70% {
+            box-shadow: 0 0 0 7px rgba(0, 214, 160, 0);
+          }
+          100% {
+            box-shadow: 0 0 0 0 rgba(0, 214, 160, 0);
+          }
+        }
+        @keyframes breathe {
+          0%, 100% {
+            transform: scale(0.98);
+            opacity: 0.25;
+          }
+          50% {
+            transform: scale(1.09);
+            opacity: 0.65;
+          }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .agy-core-ring,
+          .agy-wave-path,
+          .agy-halo,
+          .agy-live-dot {
+            animation: none !important;
+          }
+        }
+      `}</style>
+
       <div
-        className={`relative flex items-center justify-center border backdrop-blur-sm transition-all duration-300 ${sizeClasses[size]} ${cfg.bg} ${cfg.border} ${cfg.halo}`}
+        className="relative flex items-center justify-center shrink-0"
+        style={{
+          width: `${cfg.size}px`,
+          height: `${cfg.size}px`,
+          borderRadius: `${cfg.radius}px`,
+          border: isOffline ? '1px solid rgba(120, 129, 150, 0.48)' : '1px solid rgba(57, 136, 255, 0.48)',
+          background: isOffline
+            ? 'linear-gradient(145deg, rgba(120, 129, 150, 0.15), rgba(19, 28, 54, 0.8))'
+            : 'linear-gradient(145deg, rgba(29, 83, 166, 0.3), rgba(19, 28, 54, 0.8))',
+          boxShadow: isOffline ? 'none' : '0 4px 16px rgba(10, 25, 55, 0.4)'
+        }}
       >
-        {renderVisualContent()}
+        {!isOffline && (
+          <>
+            <span
+              className="agy-halo pointer-events-none absolute inset-0"
+              style={{
+                borderRadius: `${cfg.radius}px`,
+                border: '1px solid rgba(57, 136, 255, 0.28)',
+                animation: isWorking
+                  ? 'halo 2.8s linear infinite'
+                  : 'breathe 2.8s ease-in-out infinite'
+              }}
+            />
+            <span
+              className="agy-halo pointer-events-none absolute inset-0"
+              style={{
+                borderRadius: `${cfg.radius}px`,
+                border: '1px solid rgba(57, 136, 255, 0.28)',
+                animation: isWorking
+                  ? 'halo 2.8s linear 1.4s infinite'
+                  : 'breathe 2.8s ease-in-out 1.4s infinite',
+                opacity: isWorking ? 0 : undefined
+              }}
+            />
+          </>
+        )}
+
+        <svg
+          width={cfg.svgSize}
+          height={cfg.svgSize}
+          viewBox="0 0 40 40"
+          fill="none"
+          className="relative z-[1] overflow-visible"
+        >
+          <circle
+            className="agy-core-ring"
+            cx="20"
+            cy="20"
+            r="15"
+            stroke={isOffline ? '#788196' : 'rgba(57, 136, 255, 0.65)'}
+            strokeWidth="1.5"
+            strokeDasharray={isOffline ? 'none' : '2 5'}
+            style={{
+              transformOrigin: '20px 20px',
+              animation: isOffline ? 'none' : 'rotate 8s linear infinite'
+            }}
+          />
+          <path
+            className="agy-wave-path"
+            d="M4 21h6l4-11 7 21 5-14 3 4h7"
+            stroke={isOffline ? '#788196' : '#3988ff'}
+            strokeWidth="2.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeDasharray={isWorking ? '9 5' : 'none'}
+            style={{
+              animation: isWorking ? 'waveFlow 1.2s linear infinite' : 'none'
+            }}
+          />
+        </svg>
+
+        {showStatus && (
+          <span
+            className="agy-live-dot absolute rounded-full"
+            style={{
+              width: `${cfg.dotSize}px`,
+              height: `${cfg.dotSize}px`,
+              right: `-${Math.round(cfg.dotSize / 4)}px`,
+              bottom: `-${Math.round(cfg.dotSize / 4)}px`,
+              backgroundColor: isOffline ? '#788196' : '#00d6a0',
+              border: '1.5px solid #0c0d0e',
+              animation: isOffline ? 'none' : 'dotPulse 1.8s infinite',
+              zIndex: 10
+            }}
+          />
+        )}
       </div>
+
       {showLabel && (
-        <span className={`font-mono text-xs font-semibold ${cfg.textColor}`}>
-          {cfg.label}
+        <span className={`font-mono text-xs font-semibold ${labelInfo.textClass}`}>
+          {labelInfo.label}
         </span>
       )}
     </div>

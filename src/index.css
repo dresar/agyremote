@@ -198,6 +198,52 @@ body {
   padding-bottom: max(1rem, env(safe-area-inset-bottom, 16px));
 }
 
+@keyframes waveFlow {
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+
+@keyframes rotate {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes halo {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(1.28);
+    opacity: 0;
+  }
+}
+
+@keyframes dotPulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(0, 214, 160, 0.48);
+  }
+  70% {
+    box-shadow: 0 0 0 7px rgba(0, 214, 160, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(0, 214, 160, 0);
+  }
+}
+
+@keyframes breathe {
+  0%, 100% {
+    transform: scale(0.98);
+    opacity: 0.25;
+  }
+  50% {
+    transform: scale(1.09);
+    opacity: 0.65;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

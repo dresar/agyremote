@@ -49,7 +49,7 @@ export const App: React.FC = () => {
   const [isModelSheetOpen, setIsModelSheetOpen] = useState(false);
   const [isUsageSheetOpen, setIsUsageSheetOpen] = useState(false);
   const [isAccountSheetOpen, setIsAccountSheetOpen] = useState(false);
-  const [globalModel, setGlobalModel] = useState('gemini-3.8-flash');
+  const [globalModel, setGlobalModel] = useState('gemini-3.8-flash-high');
   const [isTabBarVisible, setIsTabBarVisible] = useState(true);
 
   const [isSkillModalOpen, setIsSkillModalOpen] = useState(false);

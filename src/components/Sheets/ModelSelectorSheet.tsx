@@ -12,40 +12,40 @@ export interface ModelOption {
 
 export const AVAILABLE_MODELS: ModelOption[] = [
   {
-    id: 'gemini-3.8-flash',
-    name: 'Gemini 3.8 Flash',
+    id: 'gemini-3.8-flash-high',
+    name: 'Gemini 3.8 Flash (High)',
     badge: 'High',
     badgeType: 'high'
   },
   {
-    id: 'stepfun-3.7-flash',
-    name: 'Stepfun 3.7 Flash',
-    badge: 'Active',
-    badgeType: 'high'
-  },
-  {
-    id: 'laguna-s-2.1',
-    name: 'Laguna S 2.1',
-    badge: 'Fast',
-    badgeType: 'high'
-  },
-  {
-    id: 'gemini-3.6-flash',
-    name: 'Gemini 3.6 Flash',
-    badge: 'High',
-    badgeType: 'high'
-  },
-  {
-    id: 'gpt-4o-mini',
-    name: 'GPT-4o Mini',
+    id: 'gemini-3.8-flash-medium',
+    name: 'Gemini 3.8 Flash (Medium)',
     badge: 'Medium',
     badgeType: 'medium'
   },
   {
-    id: 'claude-haiku-5.5',
-    name: 'Claude Haiku 5.5',
-    badge: 'Notice',
-    badgeType: 'notice'
+    id: 'gemini-3.8-flash-low',
+    name: 'Gemini 3.8 Flash (Low)',
+    badge: 'Low',
+    badgeType: 'medium'
+  },
+  {
+    id: 'claude-sonnet-4-6',
+    name: 'Claude Sonnet 4.6 (Thinking)',
+    badge: 'Thinking',
+    badgeType: 'high'
+  },
+  {
+    id: 'claude-opus-4-6-thinking',
+    name: 'Claude Opus 4.6 (Thinking)',
+    badge: 'Thinking',
+    badgeType: 'high'
+  },
+  {
+    id: 'gpt-oss-120b-medium',
+    name: 'GPT-OSS 120B (Medium)',
+    badge: 'Medium',
+    badgeType: 'medium'
   }
 ];
 

@@ -105,7 +105,7 @@ export const PromptPage: React.FC<PromptPageProps> = ({
   const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
 
-  const [selectedModel, setSelectedModel] = useState<string>('gemini-3.8-flash');
+  const [selectedModel, setSelectedModel] = useState<string>('gemini-3.8-flash-high');
   const [isModelSheetOpen, setIsModelSheetOpen] = useState(false);
   const [isAddContextOpen, setIsAddContextOpen] = useState(false);
   const [showSlashMenu, setShowSlashMenu] = useState(false);

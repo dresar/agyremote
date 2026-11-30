@@ -57,27 +57,28 @@ body {
   overflow-x: hidden;
 }
 
-.card {
-  box-sizing: border-box;
-  border: 1px solid var(--card-border);
-  border-radius: var(--card-radius);
-  background: linear-gradient(180deg, #181922 0%, #13141a 100%);
-  color: var(--card-text);
-  box-shadow: var(--card-shadow);
-  overflow: hidden;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
-}
+@layer components {
+  .card {
+    box-sizing: border-box;
+    border: 1px solid var(--card-border);
+    border-radius: var(--card-radius);
+    background: linear-gradient(180deg, #181922 0%, #13141a 100%);
+    color: var(--card-text);
+    box-shadow: var(--card-shadow);
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+  }
 
-.card:hover {
-  border-color: #353849;
-  box-shadow:
-    0 12px 28px -4px rgba(0, 0, 0, 0.75),
-    0 4px 12px -2px rgba(0, 0, 0, 0.5),
-    inset 0 1px 1px rgba(255, 255, 255, 0.08);
-}
+  .card:hover {
+    border-color: #353849;
+    box-shadow:
+      0 12px 28px -4px rgba(0, 0, 0, 0.75),
+      0 4px 12px -2px rgba(0, 0, 0, 0.5),
+      inset 0 1px 1px rgba(255, 255, 255, 0.08);
+  }
 
-.card--accent {
-  border-inline-start: 3px solid var(--card-accent);
+  .card--accent {
+    border-inline-start: 3px solid var(--card-accent);
+  }
 }
 
 .btn-deep {

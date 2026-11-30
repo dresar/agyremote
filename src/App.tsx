@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Loader2 } from 'lucide-react';
 import { TabBar } from './components/Navigation/TabBar.tsx';
 import { AppHeader } from './components/Navigation/AppHeader.tsx';
@@ -7,18 +7,29 @@ import { WorkersTab } from './components/Tabs/WorkersTab.tsx';
 import { LogsTab } from './components/Tabs/LogsTab.tsx';
 import { SettingsTab } from './components/Tabs/SettingsTab.tsx';
 import { PromptPage } from './components/Pages/PromptPage.tsx';
-import { WorkerWorkspacePage } from './components/Pages/WorkerWorkspacePage.tsx';
+import { WorkerWorkspacePage, type WorkerSection } from './components/Pages/WorkerWorkspacePage.tsx';
 import { SkillPage } from './components/Pages/SkillPage.tsx';
 import { SkillEditorPage } from './components/Pages/SkillEditorPage.tsx';
 import { RulesPage } from './components/Pages/RulesPage.tsx';
 import { RulesEditorPage } from './components/Pages/RulesEditorPage.tsx';
 import { MinimalWorkerModal } from './components/Sheets/MinimalWorkerModal.tsx';
-import { ModelSelectorSheet } from './components/Sheets/ModelSelectorSheet.tsx';
+import { ModelSelectorSheet, AVAILABLE_MODELS } from './components/Sheets/ModelSelectorSheet.tsx';
 import { UsageSheet } from './components/Sheets/UsageSheet.tsx';
 import { AccountSheet } from './components/Sheets/AccountSheet.tsx';
-import { fetchVitals, fetchWorkers, activateWorker, clearAuthToken, getAuthToken, validateAuthToken } from './services/api.ts';
+import { getWorkerDisplayName } from './components/Cards/WorkerCard.tsx';
+import {
+  fetchVitals,
+  fetchWorkersMeta,
+  fetchModels,
+  fetchAgents,
+  activateWorker,
+  clearAuthToken,
+  getAuthToken,
+  validateAuthToken,
+  subscribeRealtimeSync
+} from './services/api.ts';
 import { LoginGate } from './components/Common/LoginGate.tsx';
-import type { TabType, WorkerProfile, SystemVitals, ConversationItem, WorkspaceFolder } from './types/telemetry.ts';
+import type { TabType, WorkerProfile, SystemVitals, ConversationItem, WorkspaceFolder, ModelOption, AgentOption } from './types/telemetry.ts';
 
 type AppRouteType = 'tab' | 'skills' | 'skill_editor' | 'rules' | 'rules_editor';
 
@@ -44,12 +55,16 @@ export const App: React.FC = () => {
 
   const [vitals, setVitals] = useState<SystemVitals | null>(null);
   const [workers, setWorkers] = useState<WorkerProfile[]>([]);
+  const [suggestedNextId, setSuggestedNextId] = useState<string>('agy16');
+  const [models, setModels] = useState<ModelOption[]>(AVAILABLE_MODELS);
+  const [agents, setAgents] = useState<AgentOption[]>([]);
   const [loadingVitals, setLoadingVitals] = useState(false);
   const [loadingWorkers, setLoadingWorkers] = useState(false);
 
   const [selectedWorker, setSelectedWorker] = useState<WorkerProfile | null>(null);
   const [isMinimalModalOpen, setIsMinimalModalOpen] = useState(false);
   const [workspaceWorker, setWorkspaceWorker] = useState<WorkerProfile | null>(null);
+  const [workspaceSection, setWorkspaceSection] = useState<WorkerSection>('chat');
   const [promptingWorker, setPromptingWorker] = useState<WorkerProfile | null>(null);
   const [initialPromptForPage, setInitialPromptForPage] = useState<string | undefined>(undefined);
   const [activeConversation, setActiveConversation] = useState<ConversationItem | null>(null);
@@ -58,8 +73,31 @@ export const App: React.FC = () => {
   const [isModelSheetOpen, setIsModelSheetOpen] = useState(false);
   const [isUsageSheetOpen, setIsUsageSheetOpen] = useState(false);
   const [isAccountSheetOpen, setIsAccountSheetOpen] = useState(false);
-  const [globalModel, setGlobalModel] = useState('gemini-3.8-flash-high');
+  const [accountTargetWorkerId, setAccountTargetWorkerId] = useState<string | null>(null);
+  const [globalModel, setGlobalModel] = useState('gemini-4-hydrogen-high');
   const [isTabBarVisible, setIsTabBarVisible] = useState(true);
+  const [selectedHeaderWorkerId, setSelectedHeaderWorkerId] = useState<string>(() => {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      return window.localStorage.getItem('agyremote_active_worker') || '';
+    }
+    return '';
+  });
+
+  const selectActiveWorker = useCallback((workerId?: string) => {
+    if (!workerId) return;
+    const clean = workerId.toLowerCase();
+    setSelectedHeaderWorkerId(clean);
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem('agyremote_active_worker', clean);
+      }
+    } catch {}
+  }, []);
+
+  const openAccountSheet = (workerId?: string) => {
+    setAccountTargetWorkerId(workerId || null);
+    setIsAccountSheetOpen(true);
+  };
 
   const [authState, setAuthState] = useState<'checking' | 'locked' | 'open'>('checking');
 
@@ -82,27 +120,115 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  const handleLogout = () => {
-    clearAuthToken();
+  const loadSeqRef = useRef(0);
+  const loadAbortRef = useRef<AbortController | null>(null);
+
+  const resetSessionState = useCallback(() => {
+    loadAbortRef.current?.abort();
+    loadSeqRef.current += 1;
+    setWorkers([]);
+    setVitals(null);
+    setSelectedWorker(null);
+    setWorkspaceWorker(null);
+    setPromptingWorker(null);
+    setActiveConversation(null);
+    setActiveFolder(null);
+    setIsMinimalModalOpen(false);
+    setIsAccountSheetOpen(false);
+    setIsUsageSheetOpen(false);
+    setIsModelSheetOpen(false);
+    setAccountTargetWorkerId(null);
     setAuthState('locked');
-  };
+  }, []);
 
-  const loadData = async () => {
-    setLoadingVitals(true);
-    setLoadingWorkers(true);
+  const handleLogout = useCallback(() => {
+    clearAuthToken();
+    resetSessionState();
+  }, [resetSessionState]);
 
-    try {
-      const [vData, wData] = await Promise.all([
-        fetchVitals().catch(() => null),
-        fetchWorkers().catch(() => [])
-      ]);
-      if (vData) setVitals(vData);
-      if (wData) setWorkers(wData);
-    } finally {
-      setLoadingVitals(false);
-      setLoadingWorkers(false);
+  const applyWorkerPatch = useCallback((updated?: WorkerProfile) => {
+    if (!updated?.id) return;
+    setWorkers((prev) => {
+      const exists = prev.some((w) => w.id === updated.id);
+      if (!exists) return [...prev, updated];
+      return prev.map((w) => (w.id === updated.id ? updated : w));
+    });
+    setSelectedWorker((prev) => (prev && prev.id === updated.id ? updated : prev));
+    setWorkspaceWorker((prev) => (prev && prev.id === updated.id ? updated : prev));
+    setPromptingWorker((prev) => (prev && prev.id === updated.id ? updated : prev));
+  }, []);
+
+  const loadData = useCallback(async (silent = false) => {
+    if (getAuthToken() === '') {
+      resetSessionState();
+      return;
     }
-  };
+    loadAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadAbortRef.current = controller;
+    const seq = ++loadSeqRef.current;
+
+    if (!silent) {
+      setLoadingVitals(true);
+      setLoadingWorkers(true);
+    }
+
+    let unauthorized = false;
+    try {
+      const [vData, wMeta] = await Promise.all([
+        fetchVitals(controller.signal).catch((err: any) => {
+          if (err?.status === 401) unauthorized = true;
+          return null;
+        }),
+        fetchWorkersMeta(controller.signal).catch((err: any) => {
+          if (err?.status === 401) unauthorized = true;
+          return null;
+        })
+      ]);
+      if (controller.signal.aborted || seq !== loadSeqRef.current) return;
+      if (unauthorized) {
+        handleLogout();
+        return;
+      }
+      if (vData) setVitals(vData);
+      if (wMeta?.workers) {
+        setWorkers(wMeta.workers);
+        if (wMeta.nextId) setSuggestedNextId(wMeta.nextId);
+        setSelectedWorker((prev) =>
+          prev ? wMeta.workers.find((w) => w.id === prev.id) || prev : null
+        );
+        setWorkspaceWorker((prev) =>
+          prev ? wMeta.workers.find((w) => w.id === prev.id) || prev : null
+        );
+        setPromptingWorker((prev) =>
+          prev ? wMeta.workers.find((w) => w.id === prev.id) || prev : null
+        );
+      }
+    } finally {
+      if (seq === loadSeqRef.current) {
+        setLoadingVitals(false);
+        setLoadingWorkers(false);
+      }
+    }
+  }, [handleLogout, resetSessionState]);
+
+  const handleWorkerUpdated = useCallback((updated?: WorkerProfile) => {
+    if (updated?.id && updated.authenticated) {
+      selectActiveWorker(updated.id);
+    }
+    applyWorkerPatch(updated);
+    void loadData(true);
+  }, [applyWorkerPatch, loadData, selectActiveWorker]);
+
+  useEffect(() => {
+    if (authState !== 'open') return;
+    fetchModels().then((list) => {
+      if (list.length > 0) setModels(list);
+    }).catch(() => {});
+    fetchAgents().then((list) => {
+      if (list.length > 0) setAgents(list);
+    }).catch(() => {});
+  }, [authState]);
 
   const navigateTo = (path: string) => {
     updateSlugUrl(path);
@@ -166,6 +292,7 @@ export const App: React.FC = () => {
 
     if (parts[0] === 'worker' && parts[1]) {
       const targetId = parts[1].toLowerCase();
+      selectActiveWorker(targetId);
       const w = currentWorkers.find((item) => item.id.toLowerCase() === targetId) || {
         id: targetId,
         name: targetId.toUpperCase(),
@@ -186,6 +313,7 @@ export const App: React.FC = () => {
 
     if (parts[0] === 'chat' && parts[1]) {
       const targetId = parts[1].toLowerCase();
+      selectActiveWorker(targetId);
       const w = currentWorkers.find((item) => item.id.toLowerCase() === targetId) || {
         id: targetId,
         name: targetId.toUpperCase(),
@@ -256,12 +384,59 @@ export const App: React.FC = () => {
     }
   };
 
+  const hasActiveTasks = workers.some(
+    (w) => !!w.activeSession || (w.activeTasks || []).some((t) => t.name !== 'Daemon Server')
+  );
+  const pollIntervalMs =
+    isAccountSheetOpen || isMinimalModalOpen || isUsageSheetOpen || hasActiveTasks
+      ? 1000
+      : 2000;
+
+  useEffect(() => {
+    return subscribeRealtimeSync((msg) => {
+      if (msg.type === 'auth_locked') {
+        resetSessionState();
+        return;
+      }
+      if (msg.type === 'auth_unlocked') {
+        setAuthState('open');
+        void loadData(true);
+        return;
+      }
+      if (msg.type === 'workers_changed' && authState === 'open') {
+        if (msg.worker) applyWorkerPatch(msg.worker);
+        void loadData(true);
+      }
+    });
+  }, [authState, applyWorkerPatch, loadData, resetSessionState]);
+
   useEffect(() => {
     if (authState !== 'open') return;
-    loadData();
-    const interval = setInterval(loadData, 8000);
-    return () => clearInterval(interval);
-  }, [authState]);
+    void loadData(false);
+    const interval = setInterval(() => {
+      if (typeof document === 'undefined' || !document.hidden) {
+        void loadData(true);
+      }
+    }, pollIntervalMs);
+
+    const handleWakeup = () => {
+      if (typeof document === 'undefined' || !document.hidden) {
+        void loadData(true);
+      }
+    };
+    document.addEventListener('visibilitychange', handleWakeup);
+    window.addEventListener('focus', handleWakeup);
+    window.addEventListener('pageshow', handleWakeup);
+    window.addEventListener('online', handleWakeup);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleWakeup);
+      window.removeEventListener('focus', handleWakeup);
+      window.removeEventListener('pageshow', handleWakeup);
+      window.removeEventListener('online', handleWakeup);
+    };
+  }, [authState, pollIntervalMs, loadData]);
 
   useEffect(() => {
     syncFromUrl(workers);
@@ -273,16 +448,19 @@ export const App: React.FC = () => {
   }, [workers.length]);
 
   const handleSelectWorker = (worker: WorkerProfile) => {
+    selectActiveWorker(worker.id);
     setWorkspaceWorker(worker);
     updateSlugUrl(`/worker/${worker.id}`);
   };
 
-  const handleOpenWorkerWorkspace = (worker: WorkerProfile) => {
+  const handleOpenWorkerWorkspace = (worker: WorkerProfile, section: WorkerSection = 'chat') => {
+    selectActiveWorker(worker.id);
     setIsMinimalModalOpen(false);
     setSelectedWorker(null);
     setPromptingWorker(null);
     setActiveConversation(null);
     setActiveFolder(null);
+    setWorkspaceSection(section);
     setWorkspaceWorker(worker);
     updateSlugUrl(`/worker/${worker.id}`);
   };
@@ -295,6 +473,7 @@ export const App: React.FC = () => {
     folderName?: string,
     conversationTitle?: string
   ) => {
+    selectActiveWorker(worker.id);
     setIsMinimalModalOpen(false);
     setSelectedWorker(null);
     setInitialPromptForPage(initialText);
@@ -338,10 +517,10 @@ export const App: React.FC = () => {
 
   const getHeaderTitle = () => {
     if (promptingWorker) {
-      return promptingWorker.id.toUpperCase();
+      return getWorkerDisplayName(promptingWorker);
     }
     if (workspaceWorker) {
-      return workspaceWorker.id.toUpperCase();
+      return getWorkerDisplayName(workspaceWorker);
     }
     if (currentRoute === 'skills') {
       return 'Skill';
@@ -405,11 +584,21 @@ export const App: React.FC = () => {
 
   const isFullScreenChat = !!promptingWorker;
   const showBottomNav = !isFullScreenChat && isTabBarVisible;
-  const activeWorkerAvatar =
-    promptingWorker?.picture ||
-    workspaceWorker?.picture ||
-    workers.find((w) => w.id === 'agy01')?.picture ||
-    workers.find((w) => !!w.picture)?.picture;
+  const isWorkerRunning = (w: WorkerProfile) =>
+    !!w.activeSession || (w.activeTasks || []).some((t) => t.name !== 'Daemon Server');
+  const activeHeaderWorker =
+    (promptingWorker?.authenticated ? promptingWorker : undefined) ||
+    (workspaceWorker?.authenticated ? workspaceWorker : undefined) ||
+    (selectedHeaderWorkerId
+      ? workers.find((w) => w.id === selectedHeaderWorkerId && w.authenticated)
+      : undefined) ||
+    workers.find((w) => w.authenticated && isWorkerRunning(w)) ||
+    workers.find((w) => w.id === 'agy01' && w.authenticated) ||
+    workers.find((w) => w.authenticated && !!w.picture) ||
+    workers.find((w) => w.authenticated);
+  const activeWorkerAvatar = activeHeaderWorker?.picture;
+  const activeWorkerEmail = activeHeaderWorker?.email;
+  const activeWorkerId = activeHeaderWorker?.id;
 
   if (authState === 'checking') {
     return (
@@ -446,7 +635,7 @@ export const App: React.FC = () => {
             onBack={handleHeaderBack}
             onOpenModelSelector={() => setIsModelSheetOpen(true)}
             onOpenUsage={() => setIsUsageSheetOpen(true)}
-            onOpenAccount={() => setIsAccountSheetOpen(true)}
+            onOpenAccount={() => openAccountSheet()}
             onOpenSkills={() => navigateTo('/skills')}
             onOpenRules={() => navigateTo('/rules')}
             onOpenSettings={() => {
@@ -458,10 +647,12 @@ export const App: React.FC = () => {
             }}
             onToggleTabBar={() => setIsTabBarVisible((prev) => !prev)}
             isTabBarVisible={showBottomNav}
-            onRefresh={loadData}
+            onRefresh={() => void loadData(false)}
             isLoading={loadingVitals || loadingWorkers}
             onLogout={handleLogout}
             userPicture={activeWorkerAvatar}
+            userEmail={activeWorkerEmail}
+            userId={activeWorkerId}
           />
         )}
 
@@ -475,6 +666,8 @@ export const App: React.FC = () => {
           {promptingWorker ? (
             <PromptPage
               worker={promptingWorker}
+              models={models}
+              agents={agents}
               onBack={handleHeaderBack}
               onActivate={handleActivateWorker}
               onOpenUsage={() => setIsUsageSheetOpen(true)}
@@ -493,9 +686,17 @@ export const App: React.FC = () => {
             />
           ) : workspaceWorker ? (
             <WorkerWorkspacePage
-              worker={workspaceWorker}
+              worker={workers.find((w) => w.id === workspaceWorker.id) || workspaceWorker}
               workers={workers}
-              onSelectWorker={(w) => setWorkspaceWorker(w)}
+              models={models}
+              suggestedNextId={suggestedNextId}
+              initialSection={workspaceSection}
+              onSelectWorker={(w) => {
+                selectActiveWorker(w.id);
+                setWorkspaceSection('chat');
+                setWorkspaceWorker(w);
+                updateSlugUrl(`/worker/${w.id}`);
+              }}
               onBack={handleHeaderBack}
               onSelectConversation={(conv, folder) => {
                 handleLaunchPrompt(
@@ -518,7 +719,8 @@ export const App: React.FC = () => {
                 );
               }}
               onOpenUsage={() => setIsUsageSheetOpen(true)}
-              onRefreshWorkers={loadData}
+              onRefreshWorkers={() => void loadData(true)}
+              onWorkerUpdated={handleWorkerUpdated}
             />
           ) : currentRoute === 'skills' ? (
             <SkillPage
@@ -550,9 +752,14 @@ export const App: React.FC = () => {
                   workers={workers}
                   loadingVitals={loadingVitals}
                   loadingWorkers={loadingWorkers}
-                  onRefresh={loadData}
+                  onRefresh={() => void loadData(false)}
                   onSelectWorker={handleOpenWorkerWorkspace}
                   onLaunchPrompt={handleOpenWorkerWorkspace}
+                  onOpenDetail={(w) => {
+                    selectActiveWorker(w.id);
+                    setSelectedWorker(w);
+                    setIsMinimalModalOpen(true);
+                  }}
                   onNavigateToWorkers={() => {
                     setActiveTab('workers');
                     navigateTo('/workers');
@@ -565,12 +772,18 @@ export const App: React.FC = () => {
               {activeTab === 'workers' && (
                 <WorkersTab
                   workers={workers}
+                  models={models}
+                  suggestedNextId={suggestedNextId}
                   loading={loadingWorkers}
-                  onRefresh={loadData}
+                  onRefresh={() => void loadData(true)}
+                  onWorkerUpdated={handleWorkerUpdated}
                   onSelectWorker={handleOpenWorkerWorkspace}
                   onLaunchPrompt={handleOpenWorkerWorkspace}
                   onOpenUsage={() => setIsUsageSheetOpen(true)}
-                  onOpenAccount={() => setIsAccountSheetOpen(true)}
+                  onOpenAccount={(wid) => {
+                    if (wid) selectActiveWorker(wid);
+                    openAccountSheet(wid);
+                  }}
                 />
               )}
 
@@ -584,7 +797,7 @@ export const App: React.FC = () => {
               {activeTab === 'settings' && (
                 <SettingsTab
                   workers={workers}
-                  onRefreshWorkers={loadData}
+                  onRefreshWorkers={() => void loadData(true)}
                   onOpenSkills={() => navigateTo('/skills')}
                   onOpenRules={() => navigateTo('/rules')}
                   onLogout={handleLogout}
@@ -608,12 +821,19 @@ export const App: React.FC = () => {
         )}
 
         <MinimalWorkerModal
-          worker={selectedWorker}
+          worker={
+            selectedWorker
+              ? workers.find((w) => w.id === selectedWorker.id) || selectedWorker
+              : null
+          }
           isOpen={isMinimalModalOpen}
-          onClose={() => setIsMinimalModalOpen(false)}
+          onClose={() => {
+            setIsMinimalModalOpen(false);
+            setSelectedWorker(null);
+          }}
           onLaunchPrompt={handleOpenWorkerWorkspace}
-          onOpenAccount={() => setIsAccountSheetOpen(true)}
-          onRefreshWorkers={loadData}
+          onOpenAccount={(wid) => openAccountSheet(wid)}
+          onRefreshWorkers={handleWorkerUpdated}
         />
 
         <ModelSelectorSheet
@@ -622,6 +842,7 @@ export const App: React.FC = () => {
           selectedModel={globalModel}
           onSelectModel={(model) => setGlobalModel(model)}
           onOpenUsage={() => setIsUsageSheetOpen(true)}
+          models={models}
         />
 
         <UsageSheet
@@ -630,14 +851,20 @@ export const App: React.FC = () => {
           vitals={vitals}
           workers={workers}
           initialWorkerId={promptingWorker?.id || workspaceWorker?.id || 'agy10'}
-          onRefresh={loadData}
+          onRefresh={() => void loadData(true)}
         />
 
         <AccountSheet
           isOpen={isAccountSheetOpen}
-          onClose={() => setIsAccountSheetOpen(false)}
+          onClose={() => {
+            setIsAccountSheetOpen(false);
+            setAccountTargetWorkerId(null);
+          }}
           workers={workers}
-          onWorkerUpdated={() => loadData()}
+          initialWorkerId={accountTargetWorkerId}
+          selectedHeaderWorkerId={activeWorkerId}
+          onSelectActiveWorker={selectActiveWorker}
+          onWorkerUpdated={handleWorkerUpdated}
         />
       </div>
     </div>

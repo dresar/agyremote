@@ -1,48 +1,38 @@
 # Project Map: AgyRemote
 
-Dashboard kendali jarak jauh Antigravity & editor IDE terintegrasi.
+Dashboard kendali jarak jauh Antigravity, Android WebView APK, dan manajemen klaster worker dinamis.
 
 ## Struktur Repositori & Navigasi Slug
-- **Frontend**: `/opt/data/home/agyremote` (React 18 + Vite + Tailwind CSS + TypeScript)
-  - `soul.md`: File identitas & arsitektur komprehensif AI Brain (konteks VPS, klaster AGY01-AGY15, multi-provider, direktori proyek).
-  - `src/App.tsx`: Router URL slug berbasis HTML5 History API (`/overview`, `/workers`, `/worker/:id`, `/chat/:id/:folder/:cid`, `/logs`, `/settings`, `/skills`, `/skills/:name`, `/rules`, `/rules/:scope`).
-  - `src/components/Common/AGYAgentVisual.tsx`: Emblem visual agen rounded-square animated SVG stroke & glowing core untuk 9 status riil (idle, thinking, working, tool_executing, waiting, completed, failed, stopped, offline).
-  - `src/components/Common/RemoteServerControl.tsx`: Kontrol On/Off daemon independen terpisah dari task processing.
-  - `src/components/Common/TaskProcessCard.tsx`: Ringkasan pemrosesan tugas collapsible tanpa duplikasi PID.
-  - `src/components/Common/WorkerMultiSelect.tsx`: Dropdown minimalis dengan checkbox & search pengganti deretan tombol worker.
-  - `src/components/Pages/SkillPage.tsx`: Halaman penuh daftar skill dengan filter worker, search, dan tombol tambah.
-  - `src/components/Pages/SkillEditorPage.tsx`: Markdown editor & live preview (desktop side-by-side, mobile tab) + 'Perbaiki AI' diff viewer sebelum & sesudah.
-  - `src/components/Pages/RulesPage.tsx`: Halaman penuh daftar rules (Global & Project).
-  - `src/components/Pages/RulesEditorPage.tsx`: Markdown editor rules dengan peringatan global & tombol 'Perbaiki AI'.
-  - `src/components/Pages/PromptPage.tsx`: Halaman utama eksekusi chat & prompt AGY Remote dengan AGYAgentVisual di header.
-  - `src/components/Pages/MarkdownMessageView.tsx`: Renderer pesan Markdown AI terstruktur.
-  - `src/components/Pages/TurnFileChanges.tsx`: Komponen ringkasan perubahan berkas per-turn dinamis.
-  - `src/components/Pages/CodeViewerPanel.tsx`: Panel pratinjau kode & editor kanan.
-  - `src/components/Pages/WorkerWorkspacePage.tsx`: Workspace worker & daftar berkas.
-  - `src/components/Tabs/OverviewTab.tsx`: Tab ringkasan kluster dengan integrasi TaskProcessCard dan tombol navigasi penuh Skill & Rules.
-  - `src/components/Tabs/SettingsTab.tsx`: Tab pengaturan sistem terintegrasi RemoteServerControl dan kartu Skill & Rules.
-  - `src/services/promptEnhancer.ts`: Layanan rotasi API key pool v3 dan chat AI.
-  - `src/services/transcript.ts`: Parser turn transcript `.jsonl`.
-- **Backend**: `/opt/data/home/agyremote-backend` (Golang Standalone Go 1.22 stdlib `net/http.ServeMux`)
+- **Frontend**: `/opt/data/home/agyremote` (React 19 + Vite + Tailwind CSS + TypeScript)
+  - `src/App.tsx`: Router URL slug HTML5 History API (`/overview`, `/workers`, `/worker/:id`, `/chat/:id/:folder/:cid`, `/logs`, `/settings`, `/skills`, `/skills/:name`, `/rules`, `/rules/:scope`).
+  - `src/components/Tabs/WorkersTab.tsx`: Daftar worker dinamis dengan search, filter, tambah/clone (`WorkerCreateCloneModal`), dan hapus aman.
+  - `src/components/Cards/WorkerCard.tsx`: Kartu worker kompak (`Workspace`, `Config`, `Clone`, `Power`, `Usage`, `Akun`, `Hapus`).
+  - `src/components/Sheets/WorkerCreateCloneModal.tsx`: BottomSheet pembuat worker baru (`agy16+`) dan kloning profil worker.
+- `src/components/Sheets/WorkerRenameModal.tsx`: BottomSheet ubah nama worker (`PATCH /api/workers/{id}/config`).
+  - `src/components/Pages/WorkerWorkspacePage.tsx`: Halaman worker dengan sub-tab `Chat`, `Config`, `MCP`, `Plugin`, `Rules`.
+  - `src/components/Pages/WorkerControlPanel.tsx`: Panel kontrol penuh AGY per worker (`config.json`, `mcp`, `plugin`, `GEMINI.md`, kill task).
+  - `src/components/Pages/PromptPage.tsx`: Chat & eksekusi prompt dengan model dinamis (`gemini-4-hydrogen-*`), `Mode`, `Effort`, `Agent`, `Sandbox`, dan `Remote` flags.
+  - `src/components/Pages/ModelUsagePopover.tsx` & `ModelSelectorSheet.tsx`: Daftar model live `agy models` + kuota usage.
+  - `src/components/Pages/RulesPage.tsx` & `RulesEditorPage.tsx`: Editor `GEMINI.md` sinkron ke server (`/api/rules`).
+  - `src/components/Pages/SkillPage.tsx` & `SkillEditorPage.tsx`: Manajemen & editor skill multi-worker dinamis.
+  - `android/`: Aplikasi Android WebView responsif (`MainActivity.java`, `AndroidManifest.xml`) mengarah ke `https://remote.agentai.my.id`.
+- **Backend**: `/opt/data/home/agyremote-backend` (Golang `net/http.ServeMux`)
   - `cmd/server/main.go`: Entrypoint server & HTTP routing.
-  - `internal/workers/workers.go`: Worker management, SSE prompt streaming, file reader, quick folder creator, deteksi sub-task aktif via `/proc`, `POST /api/ai/chat`, `GET /api/project/meta`, dan ByNara multi-key pool di `POST /api/prompt/enhance`.
-  - `internal/workers/skills.go`: Service manajemen skill multi-worker (list skill, deploy skill, delete skill, install git/npx, endpoints `/api/skills`).
-  - `internal/auth/bearer.go`: Bearer token auth (`REPLACE_WITH_LIVE_BEARER_TOKEN`).
-  - `internal/static/dist`: Embedded static assets dengan fallback SPA `serveSPAIndex`.
+  - `internal/antigravity/antigravity.go`: CLI version, update, changelog, live `GET /api/models` dan `GET /api/agents`.
+  - `internal/workers/workers.go`: Penemuan worker dinamis (`DiscoverWorkerIDs`), status, daemon (`--name`/`--session`), OAuth, transcript, AI chat/enhance, file reader.
+  - `internal/workers/controls.go`: CRUD worker (`POST /api/workers`, `POST /api/workers/{id}/clone`, `DELETE /api/workers/{id}`), config, kill task, MCP (`agy mcp`), plugin (`agy plugin`), rules (`GET/PUT /api/rules`).
+  - `internal/workers/prompt.go`: SSE streaming dengan `--mode`, `--effort`, `--agent`, `--sandbox`, `--disable-slash-commands`, `--print-timeout`, `--remote-agent`, `--remote-control`.
+  - `internal/workers/skills.go`: Manajemen skill multi-worker dinamis (`/api/skills`).
+  - `internal/auth/bearer.go`: Bearer token auth & protected prefixes.
+  - `internal/static/dist`: Embedded static assets + `agyremote.apk`.
 
 ## Port & Jaringan
-- Port Server: `8787` (lokal: `http://127.0.0.1:8787`).
+- Port Server: `8788` (`.env` di `/opt/data/home/agyremote-backend/.env`).
 - Public Ingress: `https://remote.agentai.my.id` (Cloudflare Tunnel).
 - Health Check: `GET /api/health`.
 
 ## Build & Deployment Workflow
-1. Frontend build: `cd /opt/data/home/agyremote && npm run build:frontend`
-2. Sync static dist: `rm -rf /opt/data/home/agyremote-backend/internal/static/dist && cp -r /opt/data/home/agyremote/dist /opt/data/home/agyremote-backend/internal/static/dist`
-3. Run Golang server: `cd /opt/data/home/agyremote-backend && go run ./cmd/server`
-4. E2E Testing: `cd /opt/data/home/agyremote && npm test` (target 123/123 pass).
-
-## Aturan & Standar
-- **simpel-text**: Desain UI senior developer, teks 1-2 kata, tanpa paragraf deskripsi, popover ikon non-intrusif.
-- **NOKOMEN**: Dilarang menyertakan komentar dalam kode (Go, TS, TSX, CSS).
-- **Hemat Token**: Ikuti protokol wajib hemat token, gunakan line slicing dan pencarian simbol terarah.
-- **Responsif Mobile**: Layout 100% full-width pada mobile (320px-430px), drawer overlay.
+1. Frontend build: `NODE_OPTIONS="--max-old-space-size=1536" nice -n 15 npm run build:frontend`
+2. APK build: `cd /opt/data/home/agyremote/android && JAVA_HOME=/opt/data/home/.local/jdk-17 nice -n 15 /opt/data/tools/gradle-8.5/bin/gradle --no-daemon assembleRelease`
+3. Backend build: `cd /opt/data/home/agyremote-backend && nice -n 15 bash build.sh`
+4. Tests: `cd /opt/data/home/agyremote-backend && go test -p 2 ./...` dan `cd /opt/data/home/agyremote && npm test`

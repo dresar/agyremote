@@ -1,17 +1,17 @@
-import { fetchFileContent } from './api.ts';
+import { fetchFileContent, enhancePromptApi } from './api.ts';
 
 export interface ApiKeyItem {
   id: string;
   key: string;
   label: string;
-  provider: 'gemini' | 'bynara' | 'openai' | 'custom';
+  provider: 'karouter' | 'gemini' | 'bynara' | 'openai' | 'custom';
   status: 'active' | 'rate_limited' | 'error' | 'tested';
   lastTested?: string;
   errorMsg?: string;
 }
 
 export interface EnhancerConfig {
-  provider: 'gemini' | 'bynara' | 'openai' | 'custom';
+  provider: 'karouter' | 'gemini' | 'bynara' | 'openai' | 'custom';
   model: string;
   customBaseUrl?: string;
   autoRotate: boolean;
@@ -35,16 +35,17 @@ export interface ProjectFolderMetadata {
   updatedAt: string;
 }
 
-const STORAGE_KEY = 'agy_prompt_enhancer_config_v3';
+const STORAGE_KEY = 'agy_prompt_enhancer_config_v4';
+const LEGACY_STORAGE_KEY = 'agy_prompt_enhancer_config_v3';
 
 const DEFAULT_BYNARA_KEYS: ApiKeyItem[] = [];
 
 export const DEFAULT_GEMINI_KEYS: ApiKeyItem[] = [];
 
 const DEFAULT_CONFIG: EnhancerConfig = {
-  provider: 'bynara',
-  model: 'stepfun-3.7-flash',
-  customBaseUrl: 'https://router.bynara.id/v1',
+  provider: 'karouter',
+  model: 'auto',
+  customBaseUrl: 'http://127.0.0.1:8031/v1',
   autoRotate: true,
   keys: [...DEFAULT_BYNARA_KEYS, ...DEFAULT_GEMINI_KEYS]
 };
@@ -70,22 +71,24 @@ export function loadEnhancerConfig(): EnhancerConfig {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && Array.isArray(parsed.keys)) {
-        const geminiKeys = parsed.keys.filter((k: ApiKeyItem) => k.provider === 'gemini');
-        const bynaraKeys = parsed.keys.filter((k: ApiKeyItem) => k.provider === 'bynara');
-        const otherKeys = parsed.keys.filter((k: ApiKeyItem) => k.provider !== 'gemini' && k.provider !== 'bynara');
-        const finalGemini = geminiKeys.length >= 40 ? geminiKeys : DEFAULT_GEMINI_KEYS;
-        const finalBynara = bynaraKeys.length >= 3 ? bynaraKeys : DEFAULT_BYNARA_KEYS;
         return {
           ...DEFAULT_CONFIG,
           ...parsed,
-          keys: [...finalBynara, ...finalGemini, ...otherKeys],
-          model: parsed.provider === 'gemini' && (!parsed.model || parsed.model.includes('3.8') || parsed.model === 'gemini-3-flash')
-            ? 'gemini-3.6-flash'
-            : parsed.provider === 'bynara' && (!parsed.model || parsed.model.includes('deepseek'))
-            ? 'stepfun-3.7-flash'
-            : parsed.model || DEFAULT_CONFIG.model
+          provider: parsed.provider || 'karouter',
+          model: parsed.model || (parsed.provider === 'karouter' || !parsed.provider ? 'auto' : DEFAULT_CONFIG.model)
         };
       }
+    }
+    const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (legacy) {
+      const parsedLegacy = JSON.parse(legacy);
+      const customKeys = Array.isArray(parsedLegacy?.keys) ? parsedLegacy.keys : [];
+      const migrated: EnhancerConfig = {
+        ...DEFAULT_CONFIG,
+        keys: customKeys
+      };
+      saveEnhancerConfig(migrated);
+      return migrated;
     }
   } catch {}
   return { ...DEFAULT_CONFIG };
@@ -227,17 +230,41 @@ export async function testSingleApiKey(
 
 export async function enhancePromptWithRotation(
   rawPrompt: string,
-  projectContext?: string
-): Promise<{ success: boolean; enhancedPrompt: string; providerUsed: string; keyUsed: string }> {
+  projectContext?: string,
+  workerId?: string
+): Promise<{ success: boolean; enhancedPrompt: string; providerUsed: string; keyUsed: string; error?: string }> {
   const trimmed = rawPrompt.trim();
   if (!trimmed) {
     return { success: false, enhancedPrompt: '', providerUsed: '', keyUsed: '' };
   }
 
   const cfg = await ensureEnhancerConfig();
-  const activeKeys = cfg.keys.filter((k) => k.provider === cfg.provider && k.status !== 'error');
+  const systemContext = projectContext || 'Proyek aktif dalam workspace Antigravity.';
 
-  const systemContext = projectContext || 'AgyRemote Antigravity Remote Dashboard & IDE Editor. React 18, Vite, Tailwind CSS, TypeScript, Go 1.22 backend port 8787. NOKOMEN standard, token-efficient, responsive mobile.';
+  if (cfg.provider === 'karouter' || !cfg.provider) {
+    try {
+      const res = await enhancePromptApi(trimmed, workerId, cfg.model || 'auto', 'karouter', systemContext);
+      if (res && res.enhancedPrompt) {
+        const label = res.routedModel ? `KaRouter (${res.routedModel})` : 'KaRouter';
+        return {
+          success: true,
+          enhancedPrompt: cleanPromptOutput(res.enhancedPrompt),
+          providerUsed: 'karouter',
+          keyUsed: label
+        };
+      }
+    } catch (err: any) {
+      return {
+        success: false,
+        enhancedPrompt: '',
+        providerUsed: 'karouter',
+        keyUsed: '',
+        error: err?.message || 'KaRouter offline'
+      };
+    }
+  }
+
+  const activeKeys = cfg.keys.filter((k) => k.provider === cfg.provider && k.status !== 'error');
 
   const instructionText = `Anda adalah seorang Software Architect dan Senior Prompt Engineer.
 Tugas Anda adalah menulis ulang dan menyempurnakan draf instruksi pengguna berikut menjadi instruksi coding agent yang presisi, terstruktur, mendalam, dan langsung dapat dieksekusi.
@@ -358,30 +385,22 @@ ${trimmed}`;
     }
   }
 
-  const fallback = `Instruksi Pengembangan Terstruktur:
-Sasaran: ${trimmed}
-Konteks: ${systemContext}
-Standar Teknis:
-1. Analisis arsitektur dan dependensi proyek secara mendalam sebelum mengeksekusi perubahan.
-2. Patuhi standar NOKOMEN dan prinsip efisiensi token.
-3. Pastikan kompatibilitas mobile-first dan integritas seluruh suite pengujian.`;
-
   return {
-    success: true,
-    enhancedPrompt: cleanPromptOutput(fallback),
-    providerUsed: 'fallback',
-    keyUsed: 'Template Internal'
+    success: false,
+    enhancedPrompt: '',
+    providerUsed: cfg.provider || 'error',
+    keyUsed: ''
   };
 }
 
 export async function queryExternalAiChat(
   messages: ExternalChatMessage[],
   projectContext?: string,
-  overrideConfig?: { provider?: 'gemini' | 'bynara' | 'openai' | 'custom'; model?: string }
+  overrideConfig?: { provider?: 'karouter' | 'gemini' | 'bynara' | 'openai' | 'custom'; model?: string }
 ): Promise<{ success: boolean; content: string; error?: string }> {
   const cfg = await ensureEnhancerConfig();
-  const targetProvider = overrideConfig?.provider || cfg.provider || 'bynara';
-  const targetModel = overrideConfig?.model || cfg.model || (targetProvider === 'bynara' ? 'stepfun-3.7-flash' : 'gemini-3.8-flash');
+  const targetProvider = overrideConfig?.provider || cfg.provider || 'karouter';
+  const targetModel = overrideConfig?.model || cfg.model || (targetProvider === 'karouter' ? 'auto' : targetProvider === 'bynara' ? 'stepfun-3.7-flash' : 'gemini-3-flash-preview');
 
   try {
     const token = localStorage.getItem('agy_admin_auth_token') || 'REPLACE_WITH_LIVE_BEARER_TOKEN';

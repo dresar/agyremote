@@ -1,7 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { GoogleAvatar } from '../Common/GoogleAvatar.tsx';
-import type { WorkerProfile, WorkerWorkspaceData, WorkspaceFolder, ConversationItem } from '../../types/telemetry.ts';
-import { fetchWorkerConversations, createQuickFolderApi, startWorkerDaemon, stopWorkerDaemon } from '../../services/api.ts';
+import { getWorkerDisplayName } from '../Cards/WorkerCard.tsx';
+import type { WorkerProfile, WorkerWorkspaceData, WorkspaceFolder, ConversationItem, ModelOption } from '../../types/telemetry.ts';
+import { fetchWorkerConversations, createQuickFolderApi, startWorkerDaemon, stopWorkerDaemon, deleteWorker } from '../../services/api.ts';
+import { WorkerControlPanel } from './WorkerControlPanel.tsx';
+import { WorkerCreateCloneModal } from '../Sheets/WorkerCreateCloneModal.tsx';
+import { WorkerRenameModal } from '../Sheets/WorkerRenameModal.tsx';
+import { BottomSheet } from '../Sheets/BottomSheet.tsx';
 import {
   Folder,
   FolderPlus,
@@ -9,7 +14,6 @@ import {
   Search,
   ChevronDown,
   ChevronRight,
-  Bot,
   Power,
   RefreshCw,
   Sparkles,
@@ -18,30 +22,48 @@ import {
   Clock,
   Layers,
   FileCode2,
-  X
+  X,
+  SlidersHorizontal,
+  Server,
+  Puzzle,
+  Shield,
+  Trash2,
+  Loader2,
+  Pencil
 } from 'lucide-react';
+
+export type WorkerSection = 'chat' | 'config' | 'mcp' | 'plugin' | 'rules';
 
 interface WorkerWorkspacePageProps {
   worker: WorkerProfile;
   workers?: WorkerProfile[];
+  models?: ModelOption[];
+  suggestedNextId?: string;
+  initialSection?: WorkerSection;
   onSelectWorker?: (worker: WorkerProfile) => void;
   onBack: () => void;
   onSelectConversation: (conv: ConversationItem, folder?: WorkspaceFolder) => void;
   onNewChat: (folder?: WorkspaceFolder) => void;
   onOpenUsage?: () => void;
   onRefreshWorkers?: () => void;
+  onWorkerUpdated?: (worker?: WorkerProfile) => void;
 }
 
 export const WorkerWorkspacePage: React.FC<WorkerWorkspacePageProps> = ({
   worker,
   workers,
+  models = [],
+  suggestedNextId = 'agy16',
+  initialSection = 'chat',
   onSelectWorker,
   onBack,
   onSelectConversation,
   onNewChat,
   onOpenUsage,
-  onRefreshWorkers
+  onRefreshWorkers,
+  onWorkerUpdated
 }) => {
+  const [section, setSection] = useState<WorkerSection>(initialSection);
   const [data, setData] = useState<WorkerWorkspaceData | null>(null);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -51,6 +73,10 @@ export const WorkerWorkspacePage: React.FC<WorkerWorkspacePageProps> = ({
   const [newFolderName, setNewFolderName] = useState('');
   const [isCreatingFolder, setIsCreatingFolder] = useState(false);
   const [isTogglingPower, setIsTogglingPower] = useState(false);
+  const [isCloneOpen, setIsCloneOpen] = useState(false);
+  const [isRenameOpen, setIsRenameOpen] = useState(false);
+  const [isDeleteOpen, setIsDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const loadData = () => {
     setLoading(true);
@@ -79,6 +105,24 @@ export const WorkerWorkspacePage: React.FC<WorkerWorkspacePageProps> = ({
     setSelectedFolderFilter('all');
     loadData();
   }, [worker.id]);
+
+  useEffect(() => {
+    setSection(initialSection);
+  }, [initialSection]);
+
+  const handleConfirmDeleteWorker = async () => {
+    if (deleting) return;
+    setDeleting(true);
+    try {
+      await deleteWorker(worker.id, true);
+      setIsDeleteOpen(false);
+      onRefreshWorkers?.();
+      onBack();
+    } catch {
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const toggleFolder = (folderPath: string) => {
     setExpandedFolders((prev) => ({
@@ -152,15 +196,17 @@ export const WorkerWorkspacePage: React.FC<WorkerWorkspacePageProps> = ({
     }
   };
 
-  const filteredFolders = (data?.folders || []).filter((f) => {
-    if (selectedFolderFilter !== 'all' && f.path !== selectedFolderFilter) {
-      return false;
-    }
-    if (!searchQuery.trim()) return true;
-    const q = searchQuery.toLowerCase();
-    if (f.name.toLowerCase().includes(q) || f.path.toLowerCase().includes(q)) return true;
-    return f.conversations.some((c) => c.title.toLowerCase().includes(q) || c.preview.toLowerCase().includes(q));
-  });
+  const filteredFolders = (data?.folders || [])
+    .filter((f) => {
+      if (selectedFolderFilter !== 'all' && f.path !== selectedFolderFilter) {
+        return false;
+      }
+      if (!searchQuery.trim()) return true;
+      const q = searchQuery.toLowerCase();
+      if (f.name.toLowerCase().includes(q) || f.path.toLowerCase().includes(q)) return true;
+      return f.conversations.some((c) => c.title.toLowerCase().includes(q) || c.preview.toLowerCase().includes(q));
+    })
+    .sort((a, b) => b.conversations.length - a.conversations.length);
 
   const filteredNonProject = (data?.nonProjectConversations || []).filter((c) => {
     if (selectedFolderFilter !== 'all') {
@@ -196,7 +242,7 @@ export const WorkerWorkspacePage: React.FC<WorkerWorkspacePageProps> = ({
               >
                 {sortedWorkers.map((w) => (
                   <option key={w.id} value={w.id}>
-                    {w.id.toUpperCase()} • {w.daemonActive ? '🟢 Online' : '⚪ Offline'} — {w.email || 'Tanpa Akun'}
+                    {getWorkerDisplayName(w)} • {w.daemonActive ? 'Online' : 'Offline'} — {w.email && w.email !== '-' ? w.email : 'Belum login'}
                   </option>
                 ))}
               </select>
@@ -214,16 +260,16 @@ export const WorkerWorkspacePage: React.FC<WorkerWorkspacePageProps> = ({
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3 min-w-0">
             <GoogleAvatar
-              picture={worker.picture}
+              picture={worker.authenticated ? worker.picture : undefined}
               id={worker.id}
-              email={worker.email}
+              email={worker.authenticated ? worker.email : ''}
               sizeClassName="w-10 h-10 rounded-2xl"
               iconSizeClassName="w-5 h-5 stroke-[1.9]"
             />
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h2 className="text-sm font-bold text-zinc-100 uppercase tracking-tight">
-                  {worker.id} • Workspace
+                <h2 className="text-sm font-bold text-zinc-100 tracking-tight truncate">
+                  {getWorkerDisplayName(worker)} • Workspace
                 </h2>
                 <span
                   className={`w-2 h-2 rounded-full shrink-0 ${
@@ -235,12 +281,22 @@ export const WorkerWorkspacePage: React.FC<WorkerWorkspacePageProps> = ({
                 />
               </div>
               <p className="text-[11px] text-zinc-400 truncate mt-0.5">
-                {worker.email || worker.hostname || 'Antigravity Profile'}
+                {worker.authenticated && worker.email && worker.email !== '-'
+                  ? worker.email
+                  : 'Belum login'}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsRenameOpen(true)}
+              className="btn-deep p-2 rounded-xl text-zinc-300 hover:text-amber-300 cursor-pointer"
+              title="Rename"
+            >
+              <Pencil className="w-4 h-4" />
+            </button>
             {worker.authenticated && (
               <button
                 onClick={handleTogglePower}
@@ -268,21 +324,56 @@ export const WorkerWorkspacePage: React.FC<WorkerWorkspacePageProps> = ({
         <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#1f212e]">
           <button
             onClick={() => onNewChat()}
-            className="btn-deep-primary py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
+            className="btn-deep-primary min-h-[42px] py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
           >
             <Sparkles className="w-3.5 h-3.5" />
             <span>Chat</span>
           </button>
           <button
             onClick={() => setIsQuickFolderModalOpen(true)}
-            className="btn-deep py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 text-zinc-200 hover:text-white cursor-pointer"
+            className="btn-deep min-h-[42px] py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 text-zinc-200 hover:text-white cursor-pointer"
           >
             <Folder className="w-3.5 h-3.5 text-blue-400" />
             <span>Folder</span>
           </button>
         </div>
+
+        <div className="grid grid-cols-5 gap-1 pt-2 border-t border-[#1f212e]">
+          {[
+            { id: 'chat', label: 'Chat', Icon: MessageSquare },
+            { id: 'config', label: 'Config', Icon: SlidersHorizontal },
+            { id: 'mcp', label: 'MCP', Icon: Server },
+            { id: 'plugin', label: 'Plugin', Icon: Puzzle },
+            { id: 'rules', label: 'Rules', Icon: Shield }
+          ].map(({ id, label, Icon }) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setSection(id as WorkerSection)}
+              className={`min-h-[38px] px-1 py-1.5 rounded-xl text-[10px] font-mono font-semibold flex items-center justify-center gap-1 border transition-all cursor-pointer ${
+                section === id
+                  ? 'bg-blue-600/20 text-blue-300 border-blue-500/50'
+                  : 'bg-[#12131b] text-zinc-400 border-[#222434] hover:text-zinc-200'
+              }`}
+            >
+              <Icon className="w-3 h-3 shrink-0" />
+              <span className="truncate">{label}</span>
+            </button>
+          ))}
+        </div>
       </div>
 
+      {section !== 'chat' ? (
+        <WorkerControlPanel
+          worker={worker}
+          section={section}
+          models={models}
+          onRefreshWorkers={onRefreshWorkers}
+          onCloneRequest={() => setIsCloneOpen(true)}
+          onDeleteRequest={() => setIsDeleteOpen(true)}
+        />
+      ) : (
+        <>
       <div className="space-y-2">
         <div className="flex items-center gap-2">
           <div className="relative flex-1">
@@ -531,6 +622,48 @@ export const WorkerWorkspacePage: React.FC<WorkerWorkspacePageProps> = ({
           )}
         </div>
       )}
+        </>
+      )}
+
+      <WorkerCreateCloneModal
+        isOpen={isCloneOpen}
+        onClose={() => setIsCloneOpen(false)}
+        workers={workers || [worker]}
+        models={models}
+        suggestedNextId={suggestedNextId}
+        initialMode="clone"
+        initialSourceId={worker.id}
+        onCompleted={(w) => {
+          onRefreshWorkers?.();
+          onSelectWorker?.(w);
+        }}
+      />
+
+      <BottomSheet isOpen={isDeleteOpen} onClose={() => !deleting && setIsDeleteOpen(false)} title="Hapus">
+        <div className="space-y-3 pb-2 select-none">
+          <div className="p-3 rounded-xl bg-rose-950/30 border border-rose-800/50 text-xs font-mono text-rose-200">
+            Hapus profil <strong className="uppercase">{worker.id}</strong> secara permanen?
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setIsDeleteOpen(false)}
+              className="min-h-[44px] px-4 btn-deep rounded-xl text-xs font-mono text-zinc-300"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={handleConfirmDeleteWorker}
+              className="flex-1 min-h-[44px] btn-deep-danger rounded-xl text-xs font-mono font-semibold flex items-center justify-center gap-1.5"
+            >
+              {deleting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+              <span>{deleting ? 'Menghapus' : 'Hapus'}</span>
+            </button>
+          </div>
+        </div>
+      </BottomSheet>
 
       {isQuickFolderModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-100">
@@ -593,6 +726,16 @@ export const WorkerWorkspacePage: React.FC<WorkerWorkspacePageProps> = ({
           </div>
         </div>
       )}
+
+      <WorkerRenameModal
+        worker={worker}
+        isOpen={isRenameOpen}
+        onClose={() => setIsRenameOpen(false)}
+        onCompleted={(updated) => {
+          onWorkerUpdated?.(updated);
+          onRefreshWorkers?.();
+        }}
+      />
     </div>
   );
 };

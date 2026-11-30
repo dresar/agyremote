@@ -10,9 +10,9 @@ import {
   Loader2,
   AlertTriangle
 } from 'lucide-react';
-import { getStoredRule, setStoredRule } from './RulesPage.tsx';
-import { enhancePromptApi } from '../../services/api.ts';
+import { enhancePromptApi, fetchRuleScope, saveRuleScope, fetchRulesList } from '../../services/api.ts';
 import { MarkdownMessageView } from './MarkdownMessageView.tsx';
+import { WorkerMultiSelect } from '../Common/WorkerMultiSelect.tsx';
 
 interface RulesEditorPageProps {
   scope?: string;
@@ -27,6 +27,8 @@ export const RulesEditorPage: React.FC<RulesEditorPageProps> = ({
 }) => {
   const isGlobal = scope === 'global';
   const [content, setContent] = useState('');
+  const [allWorkers, setAllWorkers] = useState<string[]>([]);
+  const [targetWorkers, setTargetWorkers] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [enhancing, setEnhancing] = useState(false);
 
@@ -35,7 +37,20 @@ export const RulesEditorPage: React.FC<RulesEditorPageProps> = ({
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   useEffect(() => {
-    setContent(getStoredRule(scope));
+    fetchRuleScope(scope)
+      .then((res) => setContent(res.content || ''))
+      .catch(() => setContent(''));
+    fetchRulesList()
+      .then((res) => {
+        const list = res.workers || [];
+        setAllWorkers(list);
+        if (scope.startsWith('worker:')) {
+          setTargetWorkers([scope.slice(7)]);
+        } else {
+          setTargetWorkers([]);
+        }
+      })
+      .catch(() => {});
   }, [scope]);
 
   const showNotice = (type: 'ok' | 'err', text: string) => {
@@ -43,10 +58,14 @@ export const RulesEditorPage: React.FC<RulesEditorPageProps> = ({
     setTimeout(() => setNotice(null), 3000);
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     setSaving(true);
     try {
-      setStoredRule(scope, content);
+      await saveRuleScope({
+        scope,
+        content,
+        targetWorkers: targetWorkers.length > 0 ? targetWorkers : undefined
+      });
       showNotice('ok', 'Tersimpan');
       onSaved?.();
     } catch {
@@ -102,12 +121,19 @@ export const RulesEditorPage: React.FC<RulesEditorPageProps> = ({
           </button>
           <div>
             <h1 className="text-base font-bold text-zinc-100 font-mono tracking-tight">
-              Edit {isGlobal ? 'Global' : 'Project'}
+              Edit {isGlobal ? 'Global' : scope.replace('worker:', '').toUpperCase()}
             </h1>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          {allWorkers.length > 0 && (
+            <WorkerMultiSelect
+              allWorkers={allWorkers}
+              selectedWorkers={targetWorkers}
+              onChange={setTargetWorkers}
+            />
+          )}
           <button
             type="button"
             onClick={handleEnhanceWithAI}

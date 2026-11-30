@@ -89,9 +89,9 @@ export const AddContextSheet: React.FC<AddContextSheetProps> = ({
 
   const quickFolders = [
     '/opt/data/home/agyremote',
-    '/opt/data/home/AgyRemoteTele',
+    '/opt/data/home/agyremote-backend',
     '/opt/data/home/agyremote/src',
-    '/opt/data/home/agyremote/server'
+    '/opt/data/gemini-gateway'
   ];
 
   const [workersList, setWorkersList] = useState<string[]>([]);

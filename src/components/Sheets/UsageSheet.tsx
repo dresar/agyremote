@@ -22,20 +22,26 @@ export const UsageSheet: React.FC<UsageSheetProps> = ({
   initialWorkerId,
   onRefresh
 }) => {
+  const defaultWorker = initialWorkerId || workers.find((w) => w.authenticated)?.id || workers[0]?.id || 'agy01';
   const [activeSegment, setActiveSegment] = useState<'quota' | 'system'>('quota');
-  const [selectedWorkerId, setSelectedWorkerId] = useState<string>(initialWorkerId || 'agy10');
+  const [selectedWorkerId, setSelectedWorkerId] = useState<string>(defaultWorker);
   const [usageData, setUsageData] = useState<WorkerUsage | null>(null);
   const [loadingUsage, setLoadingUsage] = useState(false);
+
+  const cleanEmail = (email?: string) => (email && email !== '-' ? email : 'Belum login');
 
   useEffect(() => {
     if (initialWorkerId) {
       setSelectedWorkerId(initialWorkerId);
+    } else if (!workers.some((w) => w.id === selectedWorkerId) && workers.length > 0) {
+      const next = workers.find((w) => w.authenticated)?.id || workers[0].id;
+      setSelectedWorkerId(next);
     }
-  }, [initialWorkerId]);
+  }, [initialWorkerId, workers]);
 
-  const loadUsage = (id: string) => {
+  const loadUsage = (id: string, refresh = false) => {
     setLoadingUsage(true);
-    fetchWorkerUsage(id)
+    fetchWorkerUsage(id, refresh)
       .then((data) => {
         setUsageData(data);
       })
@@ -122,7 +128,9 @@ export const UsageSheet: React.FC<UsageSheetProps> = ({
   const geminiFiveHourReset = usageData?.gemini?.fiveHourReset || '—';
 
   const claudeWeeklyLeft = usageData?.claudeGpt?.weeklyPercentLeft !== undefined ? usageData.claudeGpt.weeklyPercentLeft : null;
+  const claudeWeeklyReset = usageData?.claudeGpt?.weeklyReset || '—';
   const claudeFiveHourLeft = usageData?.claudeGpt?.fiveHourPercentLeft !== undefined ? usageData.claudeGpt.fiveHourPercentLeft : null;
+  const claudeFiveHourReset = usageData?.claudeGpt?.fiveHourReset || '—';
 
   return (
     <BottomSheet isOpen={isOpen} onClose={onClose}>
@@ -162,10 +170,10 @@ export const UsageSheet: React.FC<UsageSheetProps> = ({
 
             <button
               onClick={() => {
-                loadUsage(selectedWorkerId);
+                loadUsage(selectedWorkerId, true);
                 onRefresh?.();
               }}
-              className="p-1 rounded-md text-zinc-400 hover:text-zinc-100 transition-colors"
+              className="p-1 rounded-md text-zinc-400 hover:text-zinc-100 transition-colors cursor-pointer"
               title="Segarkan"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loadingUsage ? 'animate-spin' : ''}`} />
@@ -187,7 +195,7 @@ export const UsageSheet: React.FC<UsageSheetProps> = ({
                 >
                   {workers.map((w) => (
                     <option key={w.id} value={w.id}>
-                      {w.id.toUpperCase()} • {w.daemonActive ? '🟢 Online' : '⚪ Offline'} — {w.email || 'Tanpa Akun'}
+                      {w.id.toUpperCase()} • {w.daemonActive ? 'Online' : 'Offline'} — {cleanEmail(w.email)}
                     </option>
                   ))}
                 </select>
@@ -195,17 +203,21 @@ export const UsageSheet: React.FC<UsageSheetProps> = ({
               </div>
             </div>
 
-            <div className="p-3 rounded-2xl bg-[#12131c] border border-[#232536] flex items-center justify-between">
+            <div className="p-3 rounded-2xl bg-[#12131c] border border-[#232536] flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
                 <GoogleAvatar
-                  picture={selectedWorkerObj?.picture}
+                  picture={selectedWorkerObj?.authenticated ? selectedWorkerObj?.picture : undefined}
                   id={selectedWorkerId}
-                  email={usageData?.email || selectedWorkerObj?.email}
+                  email={
+                    selectedWorkerObj?.authenticated
+                      ? usageData?.email || selectedWorkerObj?.email
+                      : ''
+                  }
                   sizeClassName="w-8 h-8 rounded-xl"
                   iconSizeClassName="w-4 h-4"
                 />
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="text-xs font-bold text-zinc-100 uppercase">
                       {selectedWorkerId}
                     </span>
@@ -216,24 +228,51 @@ export const UsageSheet: React.FC<UsageSheetProps> = ({
                           : 'bg-zinc-800 text-zinc-400'
                       }`}
                     >
-                      {selectedWorkerObj?.daemonActive ? 'Daemon Aktif' : 'Nonaktif'}
+                      {selectedWorkerObj?.daemonActive ? 'Online' : 'Offline'}
+                    </span>
+                    <span
+                      className={`text-[9px] px-1.5 py-0.5 rounded-full font-mono ${
+                        usageData?.source === 'cloud_code'
+                          ? 'bg-blue-950/70 text-blue-300 border border-blue-800/70'
+                          : 'bg-zinc-800/80 text-zinc-400'
+                      }`}
+                    >
+                      {usageData?.source === 'cloud_code'
+                        ? 'Live API'
+                        : usageData?.source === 'unavailable'
+                        ? 'Limit/Err'
+                        : 'No Auth'}
                     </span>
                   </div>
                   <div className="text-[10px] text-zinc-400 truncate mt-0.5">
-                    {usageData?.email || selectedWorkerObj?.email || '-'}
+                    {selectedWorkerObj?.authenticated
+                      ? cleanEmail(usageData?.email || selectedWorkerObj?.email)
+                      : 'Belum login'}
                   </div>
                 </div>
               </div>
 
-              {usageData?.gemini?.totalSteps !== undefined && (
+              {usageData?.gemini && (
                 <div className="text-right shrink-0">
                   <div className="text-xs font-mono font-bold text-zinc-200">
-                    {usageData.gemini.totalSteps.toLocaleString()}
+                    {(usageData.gemini.totalTokens || 0) > 0
+                      ? `${Math.round((usageData.gemini.totalTokens || 0) / 1000)}k tok`
+                      : (usageData.gemini.totalSteps || 0).toLocaleString()}
                   </div>
-                  <div className="text-[9px] text-zinc-500">Total Turn</div>
+                  <div className="text-[9px] text-zinc-500">
+                    {(usageData.gemini.totalTokens || 0) > 0
+                      ? `${usageData.gemini.totalSteps || 0} turn`
+                      : 'Turn'}
+                  </div>
                 </div>
               )}
             </div>
+
+            {usageData?.error && (
+              <div className="px-3 py-2 rounded-xl bg-amber-950/40 border border-amber-800/50 text-[11px] font-mono text-amber-300">
+                {usageData.error}
+              </div>
+            )}
 
             <div className="space-y-3 pt-1">
               <h3 className="text-xs font-semibold text-zinc-100 tracking-tight">
@@ -276,7 +315,10 @@ export const UsageSheet: React.FC<UsageSheetProps> = ({
 
               <div className="space-y-3">
                 <div className="flex items-start justify-between">
-                  <div className="text-xs text-zinc-300">Weekly</div>
+                  <div>
+                    <div className="text-xs text-zinc-300">Weekly</div>
+                    <div className="text-[11px] text-zinc-500 mt-0.5 font-mono">{claudeWeeklyReset}</div>
+                  </div>
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-semibold text-zinc-100 font-mono">
                       {claudeWeeklyLeft !== null ? `${claudeWeeklyLeft}%` : '—'}
@@ -286,7 +328,10 @@ export const UsageSheet: React.FC<UsageSheetProps> = ({
                 </div>
 
                 <div className="flex items-start justify-between">
-                  <div className="text-xs text-zinc-300">5h</div>
+                  <div>
+                    <div className="text-xs text-zinc-300">5h</div>
+                    <div className="text-[11px] text-zinc-500 mt-0.5 font-mono">{claudeFiveHourReset}</div>
+                  </div>
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-semibold text-zinc-100 font-mono">
                       {claudeFiveHourLeft !== null ? `${claudeFiveHourLeft}%` : '—'}
@@ -296,6 +341,30 @@ export const UsageSheet: React.FC<UsageSheetProps> = ({
                 </div>
               </div>
             </div>
+
+            {usageData?.models && usageData.models.length > 0 && (
+              <div className="space-y-2 pt-2 border-t border-[#1a1c26]">
+                <h3 className="text-xs font-semibold text-zinc-100 tracking-tight">
+                  Per Model
+                </h3>
+                <div className="grid grid-cols-1 gap-1.5 max-h-40 overflow-y-auto pr-1">
+                  {usageData.models.map((m) => (
+                    <div
+                      key={m.id}
+                      className="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-[#12131c] border border-[#222434] text-[11px] font-mono"
+                    >
+                      <span className="text-zinc-200 truncate pr-2">{m.displayName || m.id}</span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-zinc-500">{m.resetIn}</span>
+                        <span className={`font-bold ${(m.percentLeft ?? 0) <= 25 ? 'text-amber-400' : 'text-emerald-400'}`}>
+                          {m.percentLeft !== null ? `${m.percentLeft}%` : '—'}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         ) : (
           <div className="space-y-4 px-0.5">
@@ -304,7 +373,7 @@ export const UsageSheet: React.FC<UsageSheetProps> = ({
                 <span className="text-[10px] text-zinc-400 font-medium uppercase tracking-wider">CPU Load</span>
                 <div className="my-2">
                   <div className="text-base font-bold font-mono text-zinc-100">
-                    {vitals?.cpu?.load1?.toFixed(2) ?? '1.20'}
+                    {vitals?.cpu?.load1 !== undefined ? vitals.cpu.load1.toFixed(2) : '—'}
                   </div>
                   <div className="text-[9px] text-zinc-500 mt-0.5">{cpuPct}% kapasitas</div>
                 </div>
@@ -348,7 +417,7 @@ export const UsageSheet: React.FC<UsageSheetProps> = ({
               <div className="flex justify-between items-center text-zinc-300">
                 <span className="text-zinc-400">Status Uptime VPS</span>
                 <span className="font-mono font-semibold text-zinc-200">
-                  {formatUptime(vitals?.uptime || 142000)}
+                  {vitals?.uptime ? formatUptime(vitals.uptime) : '—'}
                 </span>
               </div>
               <div className="flex justify-between items-center text-zinc-300">

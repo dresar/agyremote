@@ -2,9 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
 
-export const BASE_URL = process.env.AGYREMOTE_BASE_URL || 'http://127.0.0.1:8787';
-export const CLOUDFLARE_URL = 'https://agyremote.agentai.my.id';
-export const ADMIN_AUTH_KEY = process.env.ADMIN_AUTH_KEY || 'REPLACE_WITH_LIVE_BEARER_TOKEN';
+export const BASE_URL = process.env.AGYREMOTE_BASE_URL || 'http://127.0.0.1:8788';
+export const CLOUDFLARE_URL = 'https://remote.agentai.my.id';
+export const ADMIN_AUTH_KEY = process.env.ADMIN_AUTH_KEY || 'agy-cluster-control-2026';
 export const LEGACY_DIR = '/opt/data/home/AgyRemoteTele';
 export const BACKUP_TAR = '/opt/data/home/agyremote/AgyRemoteTele_backup.tar.gz';
 export const PROFILES_DIR = '/opt/data/home/agy-profiles';

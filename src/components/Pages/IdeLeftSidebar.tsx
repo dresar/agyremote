@@ -7,7 +7,8 @@ import {
   FolderPlus,
   ChevronDown,
   ChevronRight,
-  Settings
+  Settings,
+  RefreshCw
 } from 'lucide-react';
 import { fetchWorkerConversations } from '../../services/api.ts';
 import type { WorkerProfile, WorkerWorkspaceData, WorkspaceFolder, ConversationItem } from '../../types/telemetry.ts';
@@ -15,6 +16,7 @@ import type { WorkerProfile, WorkerWorkspaceData, WorkspaceFolder, ConversationI
 interface IdeLeftSidebarProps {
   worker: WorkerProfile;
   currentConversationId?: string;
+  refreshKey?: number;
   onSelectConversation: (conv: ConversationItem, folder?: WorkspaceFolder) => void;
   onNewConversation: () => void;
   onToggleCollapse: () => void;
@@ -36,6 +38,7 @@ function formatRelativeTime(dateStr?: string): string {
 export const IdeLeftSidebar: React.FC<IdeLeftSidebarProps> = ({
   worker,
   currentConversationId,
+  refreshKey = 0,
   onSelectConversation,
   onNewConversation,
   onToggleCollapse,
@@ -44,27 +47,34 @@ export const IdeLeftSidebar: React.FC<IdeLeftSidebarProps> = ({
 }) => {
   const [data, setData] = useState<WorkerWorkspaceData | null>(null);
   const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({});
+  const [loading, setLoading] = useState(false);
 
   const loadData = () => {
+    setLoading(true);
     fetchWorkerConversations(worker.id)
       .then((res) => {
         setData(res);
-        const initial: Record<string, boolean> = {};
-        if (res && res.folders) {
-          res.folders.forEach((f, idx) => {
-            if (idx < 5) initial[f.path] = true;
-          });
-        }
-        setExpandedFolders(initial);
+        setExpandedFolders((prev) => {
+          const initial: Record<string, boolean> = { ...prev };
+          if (res && res.folders) {
+            res.folders.forEach((f, idx) => {
+              if (initial[f.path] === undefined && idx < 5) initial[f.path] = true;
+            });
+          }
+          return initial;
+        });
       })
       .catch(() => {
         setData(null);
+      })
+      .finally(() => {
+        setLoading(false);
       });
   };
 
   useEffect(() => {
     loadData();
-  }, [worker.id]);
+  }, [worker.id, refreshKey]);
 
   if (!isOpen) return null;
 
@@ -109,9 +119,19 @@ export const IdeLeftSidebar: React.FC<IdeLeftSidebarProps> = ({
       </div>
 
       <div className="px-2 pb-1.5 shrink-0">
-        <div className="flex items-center gap-1.5 px-2 py-1 rounded-xl bg-[#13141f] border border-[#222436] text-[11px] text-zinc-400 font-medium">
-          <History className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
-          <span>Riwayat</span>
+        <div className="flex items-center justify-between gap-1.5 px-2 py-1 rounded-xl bg-[#13141f] border border-[#222436] text-[11px] text-zinc-400 font-medium">
+          <div className="flex items-center gap-1.5">
+            <History className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+            <span>Riwayat</span>
+          </div>
+          <button
+            type="button"
+            onClick={loadData}
+            className="p-0.5 rounded text-zinc-500 hover:text-zinc-200 cursor-pointer"
+            title="Refresh"
+          >
+            <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin text-blue-400' : ''}`} />
+          </button>
         </div>
       </div>
 
@@ -191,8 +211,8 @@ export const IdeLeftSidebar: React.FC<IdeLeftSidebarProps> = ({
             })}
 
             {(() => {
-              const nonProjects = data?.nonProjectConversations || (data as any)?.unorganized || [];
-              const validUnorganized = nonProjects.filter((conv) => {
+              const nonProjects: ConversationItem[] = data?.nonProjectConversations || (data as any)?.unorganized || [];
+              const validUnorganized = nonProjects.filter((conv: ConversationItem) => {
                 const hasTitle = conv.title && conv.title !== 'Percakapan Tanpa Judul';
                 const hasPreview = !!conv.preview;
                 const hasSteps = conv.stepCount === undefined || conv.stepCount > 0;
@@ -210,7 +230,7 @@ export const IdeLeftSidebar: React.FC<IdeLeftSidebarProps> = ({
                     </span>
                   </div>
                   <div className="space-y-0.5 mt-0.5">
-                    {validUnorganized.map((conv) => {
+                    {validUnorganized.map((conv: ConversationItem) => {
                       const isCurrent = conv.id === currentConversationId;
                       const relTime = formatRelativeTime(conv.lastModified);
                       const displayTitle = conv.title && conv.title !== 'Percakapan Tanpa Judul'

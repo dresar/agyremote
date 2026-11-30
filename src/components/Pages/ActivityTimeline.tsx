@@ -16,6 +16,7 @@ interface ActivityTimelineProps {
   duration?: string;
   thinking?: string;
   steps: ExecutionStep[];
+  tokensLabel?: string;
   isLive?: boolean;
   defaultExpanded?: boolean;
 }
@@ -24,11 +25,12 @@ export const ActivityTimeline: React.FC<ActivityTimelineProps> = ({
   duration = '1s',
   thinking,
   steps = [],
+  tokensLabel,
   isLive = false,
   defaultExpanded = true
 }) => {
   const [isExpanded, setIsExpanded] = useState(defaultExpanded);
-  const [isThinkingExpanded, setIsThinkingExpanded] = useState(false);
+  const [isThinkingExpanded, setIsThinkingExpanded] = useState(isLive && !!thinking);
   const [inspectStep, setInspectStep] = useState<ExecutionStep | null>(null);
 
   if (steps.length === 0 && !thinking && !isLive) {
@@ -93,6 +95,11 @@ export const ActivityTimeline: React.FC<ActivityTimelineProps> = ({
         </button>
 
         <div className="flex items-center gap-1.5 shrink-0 text-[11px] text-zinc-500">
+          {tokensLabel && (
+            <span className="px-1.5 py-0.5 rounded bg-[#151722] border border-[#202334] text-zinc-400 font-mono">
+              {tokensLabel}
+            </span>
+          )}
           {countCommands > 0 && (
             <span className="px-1.5 py-0.5 rounded bg-[#151722] border border-[#202334] text-zinc-400">
               {countCommands} {countCommands === 1 ? 'cmd' : 'cmds'}

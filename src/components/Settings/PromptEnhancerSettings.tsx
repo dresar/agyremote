@@ -20,22 +20,36 @@ import {
   testSingleApiKey,
   DEFAULT_GEMINI_KEYS
 } from '../../services/promptEnhancer.ts';
+import { fetchKarouterModels, fetchKarouterStatus } from '../../services/api.ts';
+import type { KaRouterModel, KaRouterStatus } from '../../types/telemetry.ts';
 
 export const PromptEnhancerSettings: React.FC = () => {
   const [config, setConfig] = useState<EnhancerConfig>(loadEnhancerConfig());
+  const [karouterModels, setKarouterModels] = useState<KaRouterModel[]>([]);
+  const [karouterStatus, setKarouterStatus] = useState<KaRouterStatus | null>(null);
   const [newKeyInput, setNewKeyInput] = useState('');
   const [newKeyLabel, setNewKeyLabel] = useState('');
   const [showSecretInput, setShowSecretInput] = useState(false);
   const [testingId, setTestingId] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<{ id: string; success: boolean; msg: string } | null>(null);
   const [searchFilter, setSearchFilter] = useState('');
-  const [showKeyList, setShowKeyList] = useState(true);
+  const [showKeyList, setShowKeyList] = useState(false);
   const [showAddForm, setShowAddForm] = useState(false);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
 
+  const loadKarouterInfo = () => {
+    fetchKarouterStatus().then((st) => setKarouterStatus(st)).catch(() => setKarouterStatus({ online: false }));
+    fetchKarouterModels().then((res) => {
+      if (res && Array.isArray(res.models)) {
+        setKarouterModels(res.models);
+      }
+    }).catch(() => {});
+  };
+
   useEffect(() => {
+    loadKarouterInfo();
     const loaded = loadEnhancerConfig();
-    if (loaded.keys.length === 0) {
+    if (loaded.keys.length === 0 && loaded.provider !== 'karouter') {
       syncDefaultGeminiKeys().then((keys) => {
         const updated = {
           ...loaded,
@@ -54,9 +68,10 @@ export const PromptEnhancerSettings: React.FC = () => {
     setTimeout(() => setFeedbackMsg(null), 2500);
   };
 
-  const handleProviderChange = (provider: 'gemini' | 'bynara' | 'openai' | 'custom') => {
+  const handleProviderChange = (provider: 'karouter' | 'gemini' | 'bynara' | 'openai' | 'custom') => {
     let defaultModel = config.model;
-    if (provider === 'bynara') defaultModel = 'stepfun-3.7-flash';
+    if (provider === 'karouter') defaultModel = 'auto';
+    else if (provider === 'bynara') defaultModel = 'stepfun-3.7-flash';
     else if (provider === 'gemini') defaultModel = 'gemini-3-flash-preview';
     else if (provider === 'openai') defaultModel = 'gpt-4o-mini';
     else if (provider === 'custom') defaultModel = 'deepseek-chat';
@@ -68,7 +83,7 @@ export const PromptEnhancerSettings: React.FC = () => {
     };
     setConfig(updated);
     saveEnhancerConfig(updated);
-    showFeedback(provider.toUpperCase());
+    showFeedback(provider === 'karouter' ? 'KaRouter' : provider.toUpperCase());
   };
 
   const handleModelChange = (model: string) => {
@@ -232,9 +247,11 @@ export const PromptEnhancerSettings: React.FC = () => {
           <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider font-mono block mb-1">
             Provider
           </span>
-          <div className="grid grid-cols-4 gap-1.5">
-            {(['bynara', 'gemini', 'openai', 'custom'] as const).map((prov) => {
-              const count = config.keys.filter((k) => k.provider === prov).length;
+          <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
+            {(['karouter', 'bynara', 'gemini', 'openai', 'custom'] as const).map((prov) => {
+              const count = prov === 'karouter'
+                ? (karouterStatus?.pool?.healthy ?? 0)
+                : config.keys.filter((k) => k.provider === prov).length;
               const isSelected = config.provider === prov;
               return (
                 <button
@@ -247,7 +264,7 @@ export const PromptEnhancerSettings: React.FC = () => {
                       : 'bg-[#0e0f17] text-zinc-400 border-[#202230] hover:text-zinc-200'
                   }`}
                 >
-                  <span className="capitalize">{prov}</span>
+                  <span className="capitalize">{prov === 'karouter' ? 'KaRouter' : prov}</span>
                   <span className="text-[10px] opacity-70">({count})</span>
                 </button>
               );
@@ -260,7 +277,29 @@ export const PromptEnhancerSettings: React.FC = () => {
             <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider font-mono block mb-1">
               Model
             </span>
-            {config.provider === 'bynara' ? (
+            {config.provider === 'karouter' ? (
+              <select
+                value={config.model}
+                onChange={(e) => handleModelChange(e.target.value)}
+                className="w-full p-2 rounded-xl bg-[#0a0b10] border border-[#222432] text-xs text-zinc-100 font-mono focus:outline-none focus:border-blue-500 cursor-pointer"
+              >
+                {karouterModels.length > 0 ? (
+                  karouterModels.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.id} ({m.provider})
+                    </option>
+                  ))
+                ) : (
+                  <>
+                    <option value="auto">auto (karouter)</option>
+                    <option value="router">router</option>
+                    <option value="gemini-3-flash-preview">gemini-3-flash-preview</option>
+                    <option value="agnes-3.0-flash">agnes-3.0-flash</option>
+                    <option value="glm-5.3-flash">glm-5.3-flash</option>
+                  </>
+                )}
+              </select>
+            ) : config.provider === 'bynara' ? (
               <select
                 value={config.model}
                 onChange={(e) => handleModelChange(e.target.value)}
@@ -276,6 +315,8 @@ export const PromptEnhancerSettings: React.FC = () => {
                 onChange={(e) => handleModelChange(e.target.value)}
                 className="w-full p-2 rounded-xl bg-[#0a0b10] border border-[#222432] text-xs text-zinc-100 font-mono focus:outline-none focus:border-blue-500 cursor-pointer"
               >
+                <option value="gemini-4-hydrogen-high">gemini-4-hydrogen-high</option>
+                <option value="gemini-2.5-flash">gemini-2.5-flash</option>
                 <option value="gemini-3.8-flash-high">gemini-3.8-flash-high</option>
                 <option value="gemini-3-flash-preview">gemini-3-flash-preview</option>
                 <option value="gemini-3.1-flash-lite-preview">gemini-3.1-flash-lite-preview</option>
@@ -319,6 +360,26 @@ export const PromptEnhancerSettings: React.FC = () => {
             </button>
           </div>
         </div>
+
+        {config.provider === 'karouter' && (
+          <div className="p-2.5 rounded-xl bg-[#0a0b10] border border-[#222432] flex items-center justify-between gap-2 text-xs font-mono">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className={`w-2 h-2 rounded-full shrink-0 ${karouterStatus?.online ? 'bg-emerald-400' : 'bg-rose-400'}`} />
+              <span className="text-zinc-200 truncate">
+                {karouterStatus?.online
+                  ? `KaRouter v${karouterStatus.version || ''} • ${karouterStatus.pool?.healthy ?? 0}/${karouterStatus.pool?.total ?? 0} keys`
+                  : 'KaRouter Offline'}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={loadKarouterInfo}
+              className="px-2 py-1 rounded-lg bg-[#161824] hover:bg-[#1f2233] text-zinc-300 text-[11px] cursor-pointer shrink-0"
+            >
+              Cek
+            </button>
+          </div>
+        )}
 
         {config.provider === 'custom' && (
           <div>

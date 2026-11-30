@@ -31,6 +31,8 @@ interface AppHeaderProps {
   isLoading?: boolean;
   onLogout?: () => void;
   userPicture?: string;
+  userEmail?: string;
+  userId?: string;
   agentState?: string;
 }
 
@@ -50,6 +52,8 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   isLoading = false,
   onLogout,
   userPicture,
+  userEmail,
+  userId,
   agentState = 'online'
 }) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -132,7 +136,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                 className="w-full px-3.5 py-2.5 text-left text-zinc-200 hover:bg-[#202230] flex items-center gap-2.5 transition-colors cursor-pointer"
               >
                 <Shield className="w-4 h-4 text-amber-400" />
-                <span>Worker</span>
+                <span>Akun</span>
               </button>
 
               {onOpenSkills && (
@@ -229,9 +233,14 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         <button
           onClick={onOpenAccount}
           className="relative rounded-full focus:outline-none focus:ring-1 focus:ring-blue-500/50 cursor-pointer"
-          title="Profil Worker"
+          title="Akun"
         >
-          <GoogleAvatar picture={userPicture} size={28} className="ring-1 ring-[#282a38]" />
+          <GoogleAvatar
+            picture={userPicture}
+            id={userId}
+            email={userEmail}
+            sizeClassName="w-7 h-7 rounded-full ring-1 ring-[#282a38]"
+          />
         </button>
       </div>
     </header>

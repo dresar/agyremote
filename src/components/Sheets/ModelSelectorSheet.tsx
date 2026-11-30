@@ -1,53 +1,11 @@
 import React from 'react';
 import { BottomSheet } from './BottomSheet.tsx';
 import { Check, ChevronRight, BarChart2, Info } from 'lucide-react';
+import { AVAILABLE_MODELS } from '../Pages/ModelUsagePopover.tsx';
+import type { ModelOption } from '../../types/telemetry.ts';
 
-export interface ModelOption {
-  id: string;
-  name: string;
-  badge: string;
-  badgeType: 'high' | 'notice' | 'medium' | 'unavailable';
-  disabled?: boolean;
-}
-
-export const AVAILABLE_MODELS: ModelOption[] = [
-  {
-    id: 'gemini-3.8-flash-high',
-    name: 'Gemini 3.8 Flash (High)',
-    badge: 'High',
-    badgeType: 'high'
-  },
-  {
-    id: 'gemini-3.8-flash-medium',
-    name: 'Gemini 3.8 Flash (Medium)',
-    badge: 'Medium',
-    badgeType: 'medium'
-  },
-  {
-    id: 'gemini-3.8-flash-low',
-    name: 'Gemini 3.8 Flash (Low)',
-    badge: 'Low',
-    badgeType: 'medium'
-  },
-  {
-    id: 'claude-sonnet-4-6',
-    name: 'Claude Sonnet 4.6 (Thinking)',
-    badge: 'Thinking',
-    badgeType: 'high'
-  },
-  {
-    id: 'claude-opus-4-6-thinking',
-    name: 'Claude Opus 4.6 (Thinking)',
-    badge: 'Thinking',
-    badgeType: 'high'
-  },
-  {
-    id: 'gpt-oss-120b-medium',
-    name: 'GPT-OSS 120B (Medium)',
-    badge: 'Medium',
-    badgeType: 'medium'
-  }
-];
+export type { ModelOption };
+export { AVAILABLE_MODELS };
 
 interface ModelSelectorSheetProps {
   isOpen: boolean;
@@ -55,6 +13,7 @@ interface ModelSelectorSheetProps {
   selectedModel: string;
   onSelectModel: (modelId: string) => void;
   onOpenUsage: () => void;
+  models?: ModelOption[];
 }
 
 export const ModelSelectorSheet: React.FC<ModelSelectorSheetProps> = ({
@@ -62,8 +21,10 @@ export const ModelSelectorSheet: React.FC<ModelSelectorSheetProps> = ({
   onClose,
   selectedModel,
   onSelectModel,
-  onOpenUsage
+  onOpenUsage,
+  models
 }) => {
+  const modelList = models && models.length > 0 ? models : AVAILABLE_MODELS;
   const getBadgeClass = (type: ModelOption['badgeType']) => {
     switch (type) {
       case 'high':
@@ -82,7 +43,7 @@ export const ModelSelectorSheet: React.FC<ModelSelectorSheetProps> = ({
     <BottomSheet isOpen={isOpen} onClose={onClose} title="Model">
       <div className="space-y-1">
         <div className="divide-y divide-[#20222a] rounded-lg border border-[#272832] bg-[#121318] overflow-hidden">
-          {AVAILABLE_MODELS.map((model) => {
+          {modelList.map((model) => {
             const isSelected = selectedModel === model.id;
             return (
               <button

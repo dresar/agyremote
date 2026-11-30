@@ -6,7 +6,8 @@ import {
   triggerAntigravityUpdate,
   fetchAntigravityChangelog,
   stopWorkerDaemon,
-  startWorkerDaemon
+  startWorkerDaemon,
+  applyAllAutoExecute
 } from '../../services/api.ts';
 import type { WorkerProfile } from '../../types/telemetry.ts';
 import { PromptEnhancerSettings } from '../Settings/PromptEnhancerSettings.tsx';
@@ -26,7 +27,8 @@ import {
   Terminal,
   Layers,
   Shield,
-  LogOut
+  LogOut,
+  Smartphone
 } from 'lucide-react';
 
 interface SettingsTabProps {
@@ -47,7 +49,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   const [tokenInput, setTokenInput] = useState(getAuthToken());
   const [saved, setSaved] = useState(false);
 
-  const [agyVersion, setAgyVersion] = useState<string>('1.4.9');
+  const [agyVersion, setAgyVersion] = useState<string>('1.5.18');
+  const [serverPort, setServerPort] = useState<number>(8788);
   const [isUpdatingAgy, setIsUpdatingAgy] = useState(false);
   const [updateOutput, setUpdateOutput] = useState<string | null>(null);
 
@@ -57,6 +60,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
 
   const [isPowerManaging, setIsPowerManaging] = useState(false);
   const [powerMsg, setPowerMsg] = useState<string | null>(null);
+  const [applyingAutoExec, setApplyingAutoExec] = useState(false);
+  const [autoExecMsg, setAutoExecMsg] = useState<string | null>(null);
   const [selectedControlWorker, setSelectedControlWorker] = useState<string>(() => {
     return workers.length > 0 ? workers[0].id : 'agy01';
   });
@@ -64,10 +69,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   useEffect(() => {
     fetchAntigravityVersion()
       .then((res) => {
-        setAgyVersion(res.version || '1.4.9');
+        setAgyVersion(res.version || '1.5.18');
+        if (res.port) setServerPort(res.port);
       })
       .catch(() => {
-        setAgyVersion('1.4.9');
+        setAgyVersion('1.5.18');
       });
   }, []);
 
@@ -142,6 +148,20 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     }
   };
 
+  const handleApplyAllAutoExec = async (enable: boolean) => {
+    setApplyingAutoExec(true);
+    setAutoExecMsg(null);
+    try {
+      const res = await applyAllAutoExecute(enable);
+      setAutoExecMsg(`${enable ? 'Always' : 'Ask'} (${res.updated})`);
+      onRefreshWorkers?.();
+    } catch {
+      setAutoExecMsg('Gagal');
+    } finally {
+      setApplyingAutoExec(false);
+    }
+  };
+
   const activeDaemonsCount = workers.filter((w) => w.daemonActive).length;
 
   return (
@@ -194,6 +214,45 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             >
               <Square className="w-3.5 h-3.5 text-rose-400 fill-current" />
               <span>Mati</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="card p-3 space-y-2.5 border-[#242636] bg-[#141520] rounded-2xl shadow-xl">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="w-7 h-7 rounded-lg bg-cyan-600/20 text-cyan-400 border border-cyan-500/30 flex items-center justify-center">
+                <Zap className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="text-xs font-bold text-zinc-100 font-mono">Auto-Exec Global</h3>
+                <p className="text-[10px] font-mono text-zinc-500">Always Proceed tanpa tanya</p>
+              </div>
+            </div>
+            {autoExecMsg && (
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-950/70 text-cyan-300 border border-cyan-800">
+                {autoExecMsg}
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 pt-0.5">
+            <button
+              type="button"
+              onClick={() => handleApplyAllAutoExec(true)}
+              disabled={applyingAutoExec}
+              className="min-h-[44px] btn-deep py-2 px-3 text-xs font-mono font-semibold text-emerald-300 border-emerald-900/50 bg-emerald-950/30 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <Check className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Always All</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleApplyAllAutoExec(false)}
+              disabled={applyingAutoExec}
+              className="min-h-[44px] btn-deep py-2 px-3 text-xs font-mono font-medium text-zinc-300 border-[#262838] rounded-xl flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <span>Mode Tanya</span>
             </button>
           </div>
         </div>
@@ -387,12 +446,20 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             </div>
             <div className="flex justify-between items-center p-2 rounded-lg bg-[#0a0b10] border border-[#222432]">
               <span className="text-zinc-500">Port</span>
-              <span className="text-zinc-200 font-medium">8787</span>
+              <span className="text-zinc-200 font-medium">{serverPort}</span>
             </div>
             <div className="flex justify-between items-center p-2 rounded-lg bg-[#0a0b10] border border-[#222432]">
               <span className="text-zinc-500">Protokol</span>
               <span className="text-zinc-200 font-medium">HTTP/2 SSE</span>
             </div>
+            <a
+              href="/agyremote.apk"
+              download="agyremote.apk"
+              className="mt-1.5 w-full min-h-[42px] btn-deep-primary rounded-xl text-xs font-mono font-semibold flex items-center justify-center gap-1.5"
+            >
+              <Smartphone className="w-4 h-4" />
+              <span>APK v2.1.0</span>
+            </a>
           </div>
         </div>
       </div>

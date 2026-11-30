@@ -12,6 +12,7 @@ interface OverviewTabProps {
   onRefresh: () => void;
   onSelectWorker: (worker: WorkerProfile) => void;
   onLaunchPrompt: (worker: WorkerProfile) => void;
+  onOpenDetail?: (worker: WorkerProfile) => void;
   onNavigateToWorkers?: () => void;
   onOpenSkills?: () => void;
   onOpenRules?: () => void;
@@ -24,16 +25,22 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   loadingWorkers,
   onRefresh,
   onLaunchPrompt,
+  onOpenDetail,
   onNavigateToWorkers,
   onOpenSkills,
   onOpenRules
 }) => {
-  const onlineCount = workers.filter((w) => w.daemonActive).length;
-  const runningWorkers = workers.filter((w) => w.status === 'running' || !!w.activeSession);
-  const activeDaemons = workers.filter((w) => w.daemonActive);
-  const offlineCount = workers.filter((w) => !w.daemonActive).length;
+  const isPrompting = (w: WorkerProfile) =>
+    !!w.activeSession ||
+    (w.activeTasks || []).some((t) => t.name !== 'Daemon Server');
 
-  const displayWorkers = runningWorkers.length > 0 ? runningWorkers : activeDaemons;
+  const onlineCount = workers.filter((w) => !!w.daemonActive).length;
+  const runningWorkers = workers.filter((w) => isPrompting(w));
+  const offlineCount = workers.filter((w) => !w.daemonActive && !isPrompting(w)).length;
+
+  const displayWorkers = workers
+    .filter((w) => !!w.daemonActive || isPrompting(w))
+    .sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
 
   return (
     <div className="space-y-3.5 pb-6 select-none">
@@ -46,7 +53,18 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                 Kluster
               </h2>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {onNavigateToWorkers && (
+                <button
+                  type="button"
+                  onClick={onNavigateToWorkers}
+                  className="btn-deep-primary px-2.5 py-1.5 rounded-xl text-xs font-mono flex items-center gap-1 cursor-pointer min-h-[36px]"
+                  title="Workers"
+                >
+                  <span>Workers ({workers.length})</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
               {onOpenSkills && (
                 <button
                   type="button"
@@ -105,10 +123,10 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
             <Sparkles className="w-3.5 h-3.5 text-blue-400" />
             <span>Aktivitas</span>
           </h3>
-          {runningWorkers.length > 0 && (
+          {displayWorkers.length > 0 && (
             <span className="text-xs text-emerald-400 font-medium font-mono flex items-center gap-1">
               <span className="w-1.5 h-1.5 rounded-[2px] bg-emerald-400 animate-pulse inline-block" />
-              {runningWorkers.length}
+              {displayWorkers.length}
             </span>
           )}
         </div>
@@ -120,6 +138,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                 key={w.id}
                 worker={w}
                 onOpenChat={() => onLaunchPrompt(w)}
+                onOpenDetail={onOpenDetail ? () => onOpenDetail(w) : undefined}
               />
             ))}
           </div>

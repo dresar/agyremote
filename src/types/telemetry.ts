@@ -58,9 +58,18 @@ export interface TranscriptItem {
   last_response: string;
 }
 
+export interface TokenUsageStats {
+  input_tokens?: number;
+  output_tokens?: number;
+  thinking_tokens?: number;
+  cache_read_tokens?: number;
+  total_tokens?: number;
+}
+
 export interface PromptSSEEvent {
-  type: 'start' | 'text_delta' | 'tool_status' | 'result' | 'error';
+  type: 'start' | 'text_delta' | 'thinking_delta' | 'usage' | 'tool_status' | 'file_change' | 'result' | 'error';
   worker?: string;
+  model?: string;
   text?: string;
   name?: string;
   state?: string;
@@ -68,26 +77,149 @@ export interface PromptSSEEvent {
   summary?: string;
   conversation_id?: string;
   message?: string;
+  step_index?: number;
+  duration_seconds?: number;
+  thinking?: string;
+  usage?: TokenUsageStats;
+}
+
+export interface ModelOption {
+  id: string;
+  name: string;
+  badge: string;
+  badgeType: 'high' | 'notice' | 'medium' | 'unavailable';
+  family?: string;
+  disabled?: boolean;
+}
+
+export interface AgentOption {
+  id: string;
+  name: string;
+}
+
+export interface PromptOptions {
+  mode?: 'auto' | 'accept-edits' | 'plan';
+  effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+  agent?: string;
+  sandbox?: boolean;
+  disableSlashCommands?: boolean;
+  printTimeout?: string;
+  remoteAgent?: boolean;
+  remoteControl?: boolean;
+  autoExecute?: boolean;
+}
+
+export interface WorkerPaletteItem {
+  id: string;
+  cmd: string;
+  name: string;
+  description: string;
+  category: 'command' | 'workflow' | 'skill' | 'plugin' | 'mcp' | 'agent';
+  insertText: string;
+  source?: string;
+  localCluster?: boolean;
+}
+
+export interface McpServerItem {
+  name: string;
+  type: string;
+  enabled: boolean;
+  target: string;
+  args?: string[];
+  env?: Record<string, string>;
+  headers?: Record<string, string>;
+}
+
+export interface PluginItem {
+  name: string;
+  enabled: boolean;
+  version?: string;
+  source?: string;
+  path?: string;
+  skills?: string[];
+  agents?: string[];
+}
+
+export interface WorkerConfigData {
+  worker: WorkerProfile;
+  permissions: Record<string, boolean>;
+  userSettings: Record<string, unknown>;
+  cliSettings?: Record<string, unknown>;
+  autoExecute?: boolean;
+  daemonStatusText: string;
+  rulesContent: string;
+}
+
+export interface RuleScopeEntry {
+  scope: string;
+  title: string;
+  type: string;
+  path: string;
+  content: string;
+  workerId?: string;
+}
+
+export interface ModelQuotaDetail {
+  id: string;
+  displayName: string;
+  provider: string;
+  percentLeft: number | null;
+  fraction: number;
+  resetTime?: string;
+  resetIn: string;
 }
 
 export interface WorkerUsage {
   workerId: string;
   email: string;
   authenticated: boolean;
+  source?: 'cloud_code' | 'unauthenticated' | 'unavailable';
+  error?: string;
+  fetchedAt?: string;
   gemini: {
-    weeklyPercentLeft: number;
+    weeklyPercentLeft: number | null;
     weeklyReset: string;
-    fiveHourPercentLeft: number;
+    fiveHourPercentLeft: number | null;
     fiveHourReset: string;
     weeklySteps?: number;
     fiveHourSteps?: number;
     totalSteps?: number;
+    weeklyTokens?: number;
+    fiveHourTokens?: number;
+    totalTokens?: number;
   };
   claudeGpt: {
-    weeklyPercentLeft: number;
+    weeklyPercentLeft: number | null;
     weeklyReset: string;
-    fiveHourPercentLeft: number;
+    fiveHourPercentLeft: number | null;
     fiveHourReset: string;
+  };
+  models?: ModelQuotaDetail[];
+}
+
+export interface KaRouterModel {
+  id: string;
+  object: string;
+  owned_by: string;
+  provider: string;
+  routed_id: string;
+  category: string;
+  description: string;
+  is_default: boolean;
+}
+
+export interface KaRouterStatus {
+  online: boolean;
+  url?: string;
+  version?: string;
+  status?: string;
+  uptime_sec?: number;
+  error?: string;
+  pool?: {
+    total: number;
+    healthy: number;
+    eligible: number;
+    providers: number;
   };
 }
 

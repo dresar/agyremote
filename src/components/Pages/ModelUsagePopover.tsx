@@ -1,17 +1,35 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Check, ChevronRight, ChevronLeft, Info, Activity, RefreshCw } from 'lucide-react';
 import { fetchWorkerUsage } from '../../services/api.ts';
-import type { WorkerUsage } from '../../types/telemetry.ts';
+import type { WorkerUsage, ModelOption } from '../../types/telemetry.ts';
 
-export interface ModelOption {
-  id: string;
-  name: string;
-  badge: string;
-  badgeType: 'high' | 'notice' | 'medium' | 'unavailable';
-  disabled?: boolean;
-}
+export type { ModelOption };
 
 export const AVAILABLE_MODELS: ModelOption[] = [
+  {
+    id: 'gemini-4-hydrogen-xhigh',
+    name: 'Gemini 4 Hydrogen (XHigh)',
+    badge: 'XHigh',
+    badgeType: 'high'
+  },
+  {
+    id: 'gemini-4-hydrogen-high',
+    name: 'Gemini 4 Hydrogen (High)',
+    badge: 'High',
+    badgeType: 'high'
+  },
+  {
+    id: 'gemini-4-hydrogen-medium',
+    name: 'Gemini 4 Hydrogen (Medium)',
+    badge: 'Medium',
+    badgeType: 'medium'
+  },
+  {
+    id: 'gemini-4-hydrogen-low',
+    name: 'Gemini 4 Hydrogen (Low)',
+    badge: 'Low',
+    badgeType: 'medium'
+  },
   {
     id: 'gemini-3.8-flash-high',
     name: 'Gemini 3.8 Flash (High)',
@@ -56,6 +74,7 @@ interface ModelUsagePopoverProps {
   selectedModel: string;
   onSelectModel: (modelId: string) => void;
   workerId: string;
+  models?: ModelOption[];
   usage?: WorkerUsage | null;
 }
 
@@ -103,20 +122,22 @@ export const ModelUsagePopover: React.FC<ModelUsagePopoverProps> = ({
   selectedModel,
   onSelectModel,
   workerId,
+  models,
   usage: propUsage
 }) => {
+  const modelList = models && models.length > 0 ? models : AVAILABLE_MODELS;
   const [showUsage, setShowUsage] = useState(false);
   const [internalUsage, setInternalUsage] = useState<WorkerUsage | null>(null);
   const [loadingUsage, setLoadingUsage] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const loadUsage = () => {
-    if (propUsage !== undefined) {
+  const loadUsage = (refresh = false) => {
+    if (propUsage !== undefined && !refresh) {
       setInternalUsage(propUsage);
       return;
     }
     setLoadingUsage(true);
-    fetchWorkerUsage(workerId)
+    fetchWorkerUsage(workerId, refresh)
       .then((res) => {
         setInternalUsage(res);
       })
@@ -162,7 +183,7 @@ export const ModelUsagePopover: React.FC<ModelUsagePopoverProps> = ({
 
   const handleRefresh = (e: React.MouseEvent) => {
     e.stopPropagation();
-    loadUsage();
+    loadUsage(true);
   };
 
   const renderBadge = (badge: string, type: ModelOption['badgeType']) => {
@@ -215,19 +236,35 @@ export const ModelUsagePopover: React.FC<ModelUsagePopoverProps> = ({
   const claude5hText = isLoading ? '...' : claude5hPercent !== null ? `${claude5hPercent}%` : '—';
   const claude5hReset = isLoading ? '...' : hasData && activeUsage?.claudeGpt?.fiveHourReset ? activeUsage.claudeGpt.fiveHourReset : '—';
 
+  const findModelQuota = (modelId: string): number | null => {
+    const modelsQuota = activeUsage?.models;
+    if (!modelsQuota || modelsQuota.length === 0) return null;
+    const exact = modelsQuota.find((m) => m.id === modelId);
+    if (exact && typeof exact.percentLeft === 'number') return exact.percentLeft;
+    if (modelId.startsWith('gemini-')) {
+      const g = modelsQuota.find((m) => m.provider === 'google');
+      if (g && typeof g.percentLeft === 'number') return g.percentLeft;
+    }
+    return null;
+  };
+
   return (
     <div
       ref={containerRef}
-      className="absolute bottom-full mb-2 left-0 z-50 flex flex-col sm:flex-row items-start gap-2 select-none animate-in fade-in duration-150"
+      className="absolute bottom-full mb-2 left-0 z-50 flex flex-col sm:flex-row items-start gap-2 max-w-[calc(100vw-2rem)] select-none animate-in fade-in duration-150"
     >
-      <div className="w-64 bg-[#151620] border border-[#272938] rounded-2xl p-2 shadow-2xl shadow-black/80 flex flex-col shrink-0">
-        <div className="text-[11px] font-semibold text-zinc-400 px-2.5 py-1">
-          Model
+      <div className="w-64 max-w-full bg-[#151620] border border-[#272938] rounded-2xl p-2 shadow-2xl shadow-black/80 flex flex-col shrink-0">
+        <div className="flex items-center justify-between px-2.5 py-1">
+          <span className="text-[11px] font-semibold text-zinc-400">Model</span>
+          {hasData && activeUsage?.source === 'cloud_code' && (
+            <span className="text-[10px] font-mono text-emerald-400">Live</span>
+          )}
         </div>
 
-        <div className="space-y-0.5 pt-0.5">
-          {AVAILABLE_MODELS.map((model) => {
+        <div className="space-y-0.5 pt-0.5 max-h-60 overflow-y-auto">
+          {modelList.map((model) => {
             const isSelected = selectedModel === model.id;
+            const modelPct = findModelQuota(model.id);
             return (
               <button
                 key={model.id}
@@ -246,15 +283,22 @@ export const ModelUsagePopover: React.FC<ModelUsagePopoverProps> = ({
                     : 'hover:bg-[#1a1b28] text-zinc-300 hover:text-zinc-100 cursor-pointer'
                 }`}
               >
-                <div className="flex items-center gap-2 min-w-0 pr-1 truncate">
+                <div className="flex items-center gap-1.5 min-w-0 pr-1 truncate">
                   <span className="text-xs font-semibold truncate tracking-tight">
                     {model.name}
                   </span>
                   {renderBadge(model.badge, model.badgeType)}
                 </div>
 
-                <div className="shrink-0 w-4 flex items-center justify-center">
-                  {isSelected && <Check className="w-4 h-4 text-zinc-100 stroke-[2.5]" />}
+                <div className="shrink-0 flex items-center gap-1.5">
+                  {modelPct !== null && (
+                    <span className={`text-[10px] font-mono font-semibold ${modelPct <= 25 ? 'text-amber-400' : 'text-zinc-400'}`}>
+                      {modelPct}%
+                    </span>
+                  )}
+                  <div className="w-4 flex items-center justify-center">
+                    {isSelected && <Check className="w-4 h-4 text-zinc-100 stroke-[2.5]" />}
+                  </div>
                 </div>
               </button>
             );

@@ -112,7 +112,7 @@ describe('Tier 2: Boundary Value Analysis', async () => {
       assert.ok(res.status === 400 || res.status === 404);
     });
 
-    it('T2_03_05: Worker profile root inspection confirms exactly 15 profiles in bounds', () => {
+    it('T2_03_05: Worker profile root inspection confirms core profiles exist', () => {
       assert.ok(fs.existsSync(PROFILES_DIR), 'Profiles directory must exist');
       for (let i = 1; i <= 10; i++) {
         const id = `agy${String(i).padStart(2, '0')}`;

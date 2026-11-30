@@ -6,6 +6,7 @@ export interface ExecutionStep {
   summary?: string;
   path?: string;
   action?: string;
+  detail?: string;
   state: string;
   output?: string;
   cwd?: string;

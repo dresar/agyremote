@@ -45,6 +45,7 @@ export const GoogleAvatar: React.FC<GoogleAvatarProps> = ({
     return (
       <div className={`${sizeClassName} overflow-hidden shrink-0 border border-blue-500/40 shadow-sm bg-[#1e2029]`}>
         <img
+          key={picture}
           src={picture}
           alt={id}
           referrerPolicy="no-referrer"

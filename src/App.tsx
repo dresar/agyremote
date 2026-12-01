@@ -26,7 +26,8 @@ import {
   clearAuthToken,
   getAuthToken,
   validateAuthToken,
-  subscribeRealtimeSync
+  subscribeRealtimeSync,
+  subscribeWorkersStream
 } from './services/api.ts';
 import { LoginGate } from './components/Common/LoginGate.tsx';
 import type { TabType, WorkerProfile, SystemVitals, ConversationItem, WorkspaceFolder, ModelOption, AgentOption } from './types/telemetry.ts';
@@ -158,7 +159,7 @@ export const App: React.FC = () => {
     setPromptingWorker((prev) => (prev && prev.id === updated.id ? updated : prev));
   }, []);
 
-  const loadData = useCallback(async (silent = false) => {
+  const loadData = useCallback(async (silent = false, refresh = false) => {
     if (getAuthToken() === '') {
       resetSessionState();
       return;
@@ -180,7 +181,7 @@ export const App: React.FC = () => {
           if (err?.status === 401) unauthorized = true;
           return null;
         }),
-        fetchWorkersMeta(controller.signal).catch((err: any) => {
+        fetchWorkersMeta(controller.signal, refresh).catch((err: any) => {
           if (err?.status === 401) unauthorized = true;
           return null;
         })
@@ -391,6 +392,27 @@ export const App: React.FC = () => {
     isAccountSheetOpen || isMinimalModalOpen || isUsageSheetOpen || hasActiveTasks
       ? 1000
       : 2000;
+
+  useEffect(() => {
+    if (authState !== 'open') return;
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+    const unsub = subscribeWorkersStream((msg) => {
+      if (msg.type === 'auth_locked') {
+        handleLogout();
+        return;
+      }
+      if (msg.type === 'workers_changed') {
+        if (debounceTimer) clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(() => {
+          void loadData(true);
+        }, 120);
+      }
+    });
+    return () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      unsub();
+    };
+  }, [authState, handleLogout, loadData]);
 
   useEffect(() => {
     return subscribeRealtimeSync((msg) => {
@@ -647,7 +669,7 @@ export const App: React.FC = () => {
             }}
             onToggleTabBar={() => setIsTabBarVisible((prev) => !prev)}
             isTabBarVisible={showBottomNav}
-            onRefresh={() => void loadData(false)}
+            onRefresh={() => void loadData(false, true)}
             isLoading={loadingVitals || loadingWorkers}
             onLogout={handleLogout}
             userPicture={activeWorkerAvatar}
@@ -752,7 +774,7 @@ export const App: React.FC = () => {
                   workers={workers}
                   loadingVitals={loadingVitals}
                   loadingWorkers={loadingWorkers}
-                  onRefresh={() => void loadData(false)}
+                  onRefresh={() => void loadData(false, true)}
                   onSelectWorker={handleOpenWorkerWorkspace}
                   onLaunchPrompt={handleOpenWorkerWorkspace}
                   onOpenDetail={(w) => {
@@ -775,7 +797,7 @@ export const App: React.FC = () => {
                   models={models}
                   suggestedNextId={suggestedNextId}
                   loading={loadingWorkers}
-                  onRefresh={() => void loadData(true)}
+                  onRefresh={() => void loadData(false, true)}
                   onWorkerUpdated={handleWorkerUpdated}
                   onSelectWorker={handleOpenWorkerWorkspace}
                   onLaunchPrompt={handleOpenWorkerWorkspace}

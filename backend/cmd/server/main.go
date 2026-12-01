@@ -30,8 +30,10 @@ func main() {
 	mux := http.NewServeMux()
 	staticHandler := static.NewHandler(cfg.DistDir)
 	antigravityHandler := antigravity.NewHandler(cfg.AgyBinPath)
+	antigravityHandler.Configure(cfg.ProfilesRoot, cfg.Port)
 	vitalsHandler := vitals.NewHandler(cfg.WorkspaceRoot)
 	workersHandler := workers.NewHandler(cfg.ProfilesRoot, cfg.AgyBinPath, cfg.WorkspaceRoot)
+	workersHandler.StartBackgroundSync()
 
 	mux.HandleFunc("/api/health", handleHealth)
 
@@ -91,7 +93,7 @@ func corsMiddleware(next http.Handler) http.Handler {
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With, X-Forwarded-For, X-Accel-Buffering")
 		w.Header().Set("Access-Control-Expose-Headers", "Content-Length, Content-Type, X-Accel-Buffering")
 
-		if !strings.Contains(r.URL.Path, "/prompt") {
+		if !strings.Contains(r.URL.Path, "/prompt") && !strings.HasSuffix(r.URL.Path, "/stream") {
 			w.Header().Set("Connection", "close")
 		}
 

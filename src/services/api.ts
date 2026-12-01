@@ -163,8 +163,127 @@ export async function fetchWorkers(): Promise<WorkerProfile[]> {
   return data.workers;
 }
 
-export async function fetchWorkersMeta(signal?: AbortSignal): Promise<{ workers: WorkerProfile[]; nextId?: string }> {
-  return apiRequest<{ workers: WorkerProfile[]; nextId?: string }>('/api/workers', { signal });
+export async function fetchWorkersMeta(
+  signal?: AbortSignal,
+  refresh = false
+): Promise<{ workers: WorkerProfile[]; nextId?: string }> {
+  const endpoint = refresh ? `/api/workers?refresh=1&_t=${Date.now()}` : '/api/workers';
+  return apiRequest<{ workers: WorkerProfile[]; nextId?: string }>(endpoint, { signal });
+}
+
+export function subscribeWorkersStream(
+  onEvent: (msg: RealtimeSyncMessage) => void
+): () => void {
+  let disposed = false;
+  let controller: AbortController | null = null;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let attempt = 0;
+
+  const scheduleReconnect = (immediate = false) => {
+    if (disposed) return;
+    if (retryTimer) clearTimeout(retryTimer);
+    const delay = immediate ? 150 : Math.min(5000, 1500 * Math.max(1, attempt));
+    retryTimer = setTimeout(() => {
+      if (!disposed) void connect();
+    }, delay);
+  };
+
+  const connect = async () => {
+    if (disposed) return;
+    const token = getAuthToken();
+    if (!token) return;
+
+    controller?.abort();
+    controller = new AbortController();
+
+    try {
+      const res = await fetch('/api/workers/stream', {
+        method: 'GET',
+        cache: 'no-store',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Accept': 'text/event-stream',
+          'Cache-Control': 'no-cache'
+        },
+        signal: controller.signal
+      });
+
+      if (res.status === 401) {
+        onEvent({ type: 'auth_locked', ts: Date.now() });
+        return;
+      }
+
+      if (!res.ok || !res.body) {
+        attempt += 1;
+        scheduleReconnect();
+        return;
+      }
+
+      attempt = 0;
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let buffer = '';
+
+      while (!disposed) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith('data:')) continue;
+          const raw = trimmed.slice(5).trim();
+          if (!raw) continue;
+          try {
+            const parsed = JSON.parse(raw) as RealtimeSyncMessage;
+            if (parsed.type === 'workers_changed') {
+              onEvent(parsed);
+            }
+          } catch {}
+        }
+      }
+
+      if (!disposed) {
+        attempt += 1;
+        scheduleReconnect();
+      }
+    } catch {
+      if (!disposed) {
+        attempt += 1;
+        scheduleReconnect();
+      }
+    }
+  };
+
+  const handleResume = () => {
+    if (disposed) return;
+    if (typeof document === 'undefined' || !document.hidden) {
+      attempt = 0;
+      scheduleReconnect(true);
+    }
+  };
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('online', handleResume);
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleResume);
+  }
+
+  void connect();
+
+  return () => {
+    disposed = true;
+    if (retryTimer) clearTimeout(retryTimer);
+    controller?.abort();
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('online', handleResume);
+    }
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', handleResume);
+    }
+  };
 }
 
 export async function fetchWorker(id: string): Promise<WorkerProfile> {

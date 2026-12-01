@@ -20,6 +20,7 @@ Dashboard kendali jarak jauh Antigravity, Android WebView APK, dan manajemen kla
   - `cmd/server/main.go`: Entrypoint server & HTTP routing.
   - `internal/antigravity/antigravity.go`: CLI version, update, changelog, live `GET /api/models` dan `GET /api/agents`.
   - `internal/workers/workers.go`: Penemuan worker dinamis (`DiscoverWorkerIDs`), status, daemon (`--name`/`--session`), OAuth, transcript, AI chat/enhance, file reader.
+  - `internal/workers/avatars.go`: Sinkronisasi PP Google `userinfo` realtime (tanpa cache statis) + SSE stream (`GET /api/workers/stream`) & file watcher.
   - `internal/workers/controls.go`: CRUD worker (`POST /api/workers`, `POST /api/workers/{id}/clone`, `DELETE /api/workers/{id}`), config, kill task, MCP (`agy mcp`), plugin (`agy plugin`), rules (`GET/PUT /api/rules`).
   - `internal/workers/prompt.go`: SSE streaming dengan `--mode`, `--effort`, `--agent`, `--sandbox`, `--disable-slash-commands`, `--print-timeout`, `--remote-agent`, `--remote-control`.
   - `internal/workers/skills.go`: Manajemen skill multi-worker dinamis (`/api/skills`).

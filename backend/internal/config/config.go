@@ -62,6 +62,12 @@ func LoadConfig(envPath string) *Config {
 		}
 	}
 
+	for k, v := range envVars {
+		if os.Getenv(k) == "" {
+			_ = os.Setenv(k, v)
+		}
+	}
+
 	if val := getEnvOrMap("PORT", envVars); val != "" {
 		if p, err := strconv.Atoi(val); err == nil {
 			cfg.Port = p

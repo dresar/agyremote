@@ -6,15 +6,16 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"math"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -22,7 +23,8 @@ import (
 )
 
 var (
-	workerIDPattern = regexp.MustCompile(`^agy(0[1-9]|1[0-5])$`)
+	workerIDPattern = regexp.MustCompile(`^agy(?:0[1-9]|[1-9][0-9]{1,3}|-[a-z0-9][a-z0-9-]{0,30})$`)
+	accountDirRegex = regexp.MustCompile(`^account([1-9][0-9]*)$`)
 	activeSessions  sync.Map
 )
 
@@ -51,37 +53,19 @@ type DaemonStatus struct {
 	PID     int  `json:"pid,omitempty"`
 }
 
-type GeminiQuota struct {
-	WeeklyPercentLeft   int    `json:"weeklyPercentLeft"`
-	WeeklyReset         string `json:"weeklyReset"`
-	FiveHourPercentLeft int    `json:"fiveHourPercentLeft"`
-	FiveHourReset       string `json:"fiveHourReset"`
-	WeeklySteps         int    `json:"weeklySteps"`
-	FiveHourSteps       int    `json:"fiveHourSteps"`
-	TotalSteps          int    `json:"totalSteps"`
-}
-
-type ClaudeGptQuota struct {
-	WeeklyPercentLeft   int    `json:"weeklyPercentLeft"`
-	WeeklyReset         string `json:"weeklyReset"`
-	FiveHourPercentLeft int    `json:"fiveHourPercentLeft"`
-	FiveHourReset       string `json:"fiveHourReset"`
-}
-
-type WorkerUsage struct {
-	WorkerID      string         `json:"workerId"`
-	Email         string         `json:"email"`
-	Authenticated bool           `json:"authenticated"`
-	Gemini        GeminiQuota    `json:"gemini"`
-	ClaudeGpt     ClaudeGptQuota `json:"claudeGpt"`
-}
-
 type Handler struct {
-	profilesRoot  string
-	binPath       string
-	workspaceRoot string
-	avatarCache   map[string]string
-	avatarLock    sync.RWMutex
+	profilesRoot      string
+	binPath           string
+	workspaceRoot     string
+	avatarCache       map[string]avatarEntry
+	avatarLock        sync.RWMutex
+	avatarSem         chan struct{}
+	avatarInFlight    sync.Map
+	warmupRunning     atomic.Bool
+	autoAvatarRefresh bool
+	eventMu           sync.Mutex
+	eventSubs         map[chan string]struct{}
+	httpClient        *http.Client
 }
 
 func NewHandler(profilesRoot, binPath, workspaceRoot string) *Handler {
@@ -94,31 +78,14 @@ func NewHandler(profilesRoot, binPath, workspaceRoot string) *Handler {
 	if workspaceRoot == "" {
 		workspaceRoot = "/opt/data"
 	}
-	h := &Handler{
+	return &Handler{
 		profilesRoot:  profilesRoot,
 		binPath:       binPath,
 		workspaceRoot: workspaceRoot,
-		avatarCache:   make(map[string]string),
-	}
-	h.loadAvatarCache()
-	return h
-}
-
-func (h *Handler) loadAvatarCache() {
-	candidates := []string{
-		filepath.Join("cache", "worker_avatars.json"),
-		filepath.Join("/opt/data/home/agyremote-backend/cache/worker_avatars.json"),
-		filepath.Join("server", "cache", "worker_avatars.json"),
-		filepath.Join("..", "server", "cache", "worker_avatars.json"),
-		filepath.Join("/opt/data/home/agyremote/server/cache/worker_avatars.json"),
-	}
-	for _, p := range candidates {
-		if data, err := os.ReadFile(p); err == nil {
-			h.avatarLock.Lock()
-			_ = json.Unmarshal(data, &h.avatarCache)
-			h.avatarLock.Unlock()
-			break
-		}
+		avatarCache:   make(map[string]avatarEntry),
+		avatarSem:     make(chan struct{}, 2),
+		eventSubs:     make(map[chan string]struct{}),
+		httpClient:    &http.Client{Timeout: 6 * time.Second},
 	}
 }
 
@@ -176,26 +143,105 @@ func (h *Handler) IsDaemonRunning(id string) DaemonStatus {
 	return DaemonStatus{Running: true, PID: pid}
 }
 
+func (h *Handler) ProfileExists(id string) bool {
+	if code, _ := ValidateWorkerID(id); code != 0 {
+		return false
+	}
+	pdir := h.GetProfileHome(id)
+	fi, err := os.Stat(pdir)
+	return err == nil && fi.IsDir()
+}
+
+func (h *Handler) DiscoverWorkerIDs() []string {
+	entries, err := os.ReadDir(h.profilesRoot)
+	if err != nil {
+		return []string{}
+	}
+	seen := make(map[string]struct{})
+	ids := make([]string, 0, len(entries))
+	for _, e := range entries {
+		name := e.Name()
+		full := filepath.Join(h.profilesRoot, name)
+		fi, statErr := os.Stat(full)
+		if statErr != nil || !fi.IsDir() {
+			continue
+		}
+		normID := ""
+		if code, _ := ValidateWorkerID(name); code == 0 {
+			normID = name
+		} else if m := accountDirRegex.FindStringSubmatch(name); len(m) == 2 {
+			if n, convErr := strconv.Atoi(m[1]); convErr == nil && n > 0 {
+				cand := fmt.Sprintf("agy%02d", n)
+				if code, _ := ValidateWorkerID(cand); code == 0 {
+					normID = cand
+				}
+			}
+		}
+		if normID == "" {
+			continue
+		}
+		if _, dup := seen[normID]; dup {
+			continue
+		}
+		seen[normID] = struct{}{}
+		ids = append(ids, normID)
+	}
+	sort.Slice(ids, func(i, j int) bool {
+		ni, oki := parseWorkerNum(ids[i])
+		nj, okj := parseWorkerNum(ids[j])
+		if oki && okj {
+			return ni < nj
+		}
+		if oki != okj {
+			return oki
+		}
+		return ids[i] < ids[j]
+	})
+	return ids
+}
+
+func parseWorkerNum(id string) (int, bool) {
+	if !strings.HasPrefix(id, "agy") {
+		return 0, false
+	}
+	rest := strings.TrimPrefix(id, "agy")
+	if rest == "" || strings.HasPrefix(rest, "-") {
+		return 0, false
+	}
+	n, err := strconv.Atoi(rest)
+	if err != nil || n <= 0 {
+		return 0, false
+	}
+	return n, true
+}
+
+func (h *Handler) NextAvailableWorkerID() string {
+	ids := h.DiscoverWorkerIDs()
+	maxNum := 0
+	for _, id := range ids {
+		if n, ok := parseWorkerNum(id); ok && n > maxNum {
+			maxNum = n
+		}
+	}
+	return fmt.Sprintf("agy%02d", maxNum+1)
+}
+
 func (h *Handler) GetWorker(id string) (*WorkerProfile, error) {
 	if code, msg := ValidateWorkerID(id); code != 0 {
 		return nil, fmt.Errorf("%d: %s", code, msg)
 	}
-	numStr := strings.TrimPrefix(id, "agy")
-	num, _ := strconv.Atoi(numStr)
 	pdir := h.GetProfileHome(id)
-
-	hostname := fmt.Sprintf("eka-%d", num)
+	if fi, err := os.Stat(pdir); err != nil || !fi.IsDir() {
+		return nil, fmt.Errorf("%d: Worker profile not found", http.StatusNotFound)
+	}
+	hostname := id
+	if num, ok := parseWorkerNum(id); ok {
+		hostname = fmt.Sprintf("eka-%d", num)
+	}
 	name := fmt.Sprintf("Worker %s", strings.ToUpper(id))
 	email := "-"
 	authenticated := false
-
-	h.avatarLock.RLock()
-	picVal, hasPic := h.avatarCache[id]
-	h.avatarLock.RUnlock()
-	var picture *string
-	if hasPic && picVal != "" {
-		picture = &picVal
-	}
+	fallbackPic := ""
 
 	cfgPath := filepath.Join(pdir, ".gemini", "config", "config.json")
 	if cfgData, err := os.ReadFile(cfgPath); err == nil {
@@ -244,8 +290,8 @@ func (h *Handler) GetWorker(id string) (*WorkerProfile, error) {
 						if json.Unmarshal(dec, &parsed) == nil {
 							email = parsed.Email
 							exp = parsed.Exp
-							if parsed.Picture != "" && picture == nil {
-								picture = &parsed.Picture
+							if parsed.Picture != "" && fallbackPic == "" {
+								fallbackPic = parsed.Picture
 							}
 						}
 					}
@@ -260,8 +306,8 @@ func (h *Handler) GetWorker(id string) (*WorkerProfile, error) {
 				email = tok.Token.Email
 			}
 
-			if tok.Picture != "" && picture == nil {
-				picture = &tok.Picture
+			if tok.Picture != "" && fallbackPic == "" {
+				fallbackPic = tok.Picture
 			}
 
 			if email != "" && email != "unknown" && email != "-" {
@@ -273,6 +319,13 @@ func (h *Handler) GetWorker(id string) (*WorkerProfile, error) {
 
 	if !authenticated {
 		email = "-"
+	}
+
+	var picture *string
+	if authenticated {
+		picture = h.resolveWorkerAvatar(id, pdir, email, fallbackPic)
+	} else {
+		h.clearWorkerAvatar(id)
 	}
 
 	var activeSession *string
@@ -313,13 +366,22 @@ func (h *Handler) GetWorker(id string) (*WorkerProfile, error) {
 			if readErr != nil {
 				continue
 			}
-			cmdStr := string(cmdBytes)
-			if strings.Contains(cmdStr, "agy") && (strings.Contains(cmdStr, id) || strings.Contains(cmdStr, strings.ToUpper(id)) || strings.Contains(cmdStr, profileBase)) {
+			parts := strings.SplitN(string(cmdBytes), "\x00", 2)
+			if len(parts) == 0 || filepath.Base(parts[0]) != "agy" {
+				continue
+			}
+			cmdStr := strings.ReplaceAll(string(cmdBytes), "\x00", " ")
+			if strings.Contains(cmdStr, "remote-control") {
+				continue
+			}
+			envBytes, _ := os.ReadFile(filepath.Join("/proc", pe.Name(), "environ"))
+			envStr := string(envBytes)
+			homeMatch := strings.Contains(envStr, "HOME="+pdir+"\x00") || strings.Contains(envStr, "GEMINI_HOME="+pdir+"/")
+			cmdMatch := strings.Contains(cmdStr, pdir) || strings.Contains(cmdStr, profileBase)
+			if homeMatch || cmdMatch {
 				taskSnippet := "Pemrosesan tugas aktif"
 				if idx := strings.Index(cmdStr, "-p "); idx >= 0 {
-					pPart := cmdStr[idx+3:]
-					pPart = strings.ReplaceAll(pPart, "\x00", " ")
-					pPart = strings.TrimSpace(pPart)
+					pPart := strings.TrimSpace(cmdStr[idx+3:])
 					if len(pPart) > 50 {
 						pPart = pPart[:50] + "..."
 					}
@@ -361,9 +423,9 @@ func (h *Handler) GetWorker(id string) (*WorkerProfile, error) {
 }
 
 func (h *Handler) ListWorkers() []WorkerProfile {
-	workers := make([]WorkerProfile, 0, 15)
-	for i := 1; i <= 15; i++ {
-		id := fmt.Sprintf("agy%02d", i)
+	ids := h.DiscoverWorkerIDs()
+	workers := make([]WorkerProfile, 0, len(ids))
+	for _, id := range ids {
 		if w, err := h.GetWorker(id); err == nil {
 			workers = append(workers, *w)
 		}
@@ -371,122 +433,27 @@ func (h *Handler) ListWorkers() []WorkerProfile {
 	return workers
 }
 
-func (h *Handler) GetUsage(id string) *WorkerUsage {
-	w, err := h.GetWorker(id)
-	if err != nil {
-		return nil
-	}
-	pdir := h.GetProfileHome(id)
-	convDir := filepath.Join(pdir, ".gemini", "antigravity-cli", "conversations")
-
-	totalSteps := 0
-	fiveHourSteps := 0
-	weeklySteps := 0
-	now := time.Now()
-
-	if entries, err := os.ReadDir(convDir); err == nil {
-		for _, e := range entries {
-			if strings.HasSuffix(e.Name(), ".db") {
-				if fi, err := e.Info(); err == nil {
-					est := int(math.Round(float64(fi.Size()) / 8192.0))
-					if est < 1 {
-						est = 1
-					}
-					totalSteps += est
-					diff := now.Sub(fi.ModTime())
-					if diff < 5*time.Hour {
-						fiveHourSteps += est
-					}
-					if diff < 7*24*time.Hour {
-						weeklySteps += est
-					}
-				}
-			}
-		}
-	}
-
-	fiveHourBudget := 3000
-	weeklyBudget := 30000
-
-	fiveHourUsed := fiveHourSteps
-	if fiveHourUsed > fiveHourBudget {
-		fiveHourUsed = fiveHourBudget
-	}
-
-	fiveHourPercentLeft := 0
-	if w.Authenticated {
-		fiveHourPercentLeft = int(math.Round(float64(fiveHourBudget-fiveHourUsed) / float64(fiveHourBudget) * 100))
-		if fiveHourPercentLeft < 5 {
-			fiveHourPercentLeft = 5
-		}
-	}
-
-	weeklyUsed := weeklySteps
-	if weeklyUsed > weeklyBudget {
-		weeklyUsed = weeklyBudget
-	}
-
-	weeklyPercentLeft := 0
-	if w.Authenticated {
-		weeklyPercentLeft = int(math.Round(float64(weeklyBudget-weeklyUsed) / float64(weeklyBudget) * 100))
-		if weeklyPercentLeft < 10 {
-			weeklyPercentLeft = 10
-		}
-	}
-
-	nowMs := now.UnixMilli()
-	fiveMod := nowMs % (5 * 3600 * 1000)
-	fiveHourResetH := 4 - int(fiveMod/3600000)
-	if fiveHourResetH < 1 {
-		fiveHourResetH = 1
-	}
-	fiveHourResetM := int((nowMs % 3600000) / 60000)
-	fiveHourReset := fmt.Sprintf("%dh %dm", fiveHourResetH, fiveHourResetM)
-
-	weekMod := nowMs % (7 * 86400 * 1000)
-	weekResetD := 6 - int(weekMod/86400000)
-	if weekResetD < 1 {
-		weekResetD = 1
-	}
-	weekResetH := int((nowMs % 86400000) / 3600000)
-	weeklyReset := fmt.Sprintf("%dd %dh", weekResetD, weekResetH)
-
-	claudeWeekly := 0
-	claudeFiveHour := 0
-	if w.Authenticated {
-		claudeWeekly = 100
-		claudeFiveHour = 100
-	}
-
-	return &WorkerUsage{
-		WorkerID:      id,
-		Email:         w.Email,
-		Authenticated: w.Authenticated,
-		Gemini: GeminiQuota{
-			WeeklyPercentLeft:   weeklyPercentLeft,
-			WeeklyReset:         weeklyReset,
-			FiveHourPercentLeft: fiveHourPercentLeft,
-			FiveHourReset:       fiveHourReset,
-			WeeklySteps:         weeklySteps,
-			FiveHourSteps:       fiveHourSteps,
-			TotalSteps:          totalSteps,
-		},
-		ClaudeGpt: ClaudeGptQuota{
-			WeeklyPercentLeft:   claudeWeekly,
-			WeeklyReset:         "7d",
-			FiveHourPercentLeft: claudeFiveHour,
-			FiveHourReset:       "5h",
-		},
-	}
+func (h *Handler) StartDaemon(id string) (bool, string, int) {
+	return h.StartDaemonWithOpts(id, "", false)
 }
 
-func (h *Handler) StartDaemon(id string) (bool, string, int) {
+func (h *Handler) StartDaemonWithOpts(id, instanceName string, sessionScoped bool) (bool, string, int) {
 	current := h.IsDaemonRunning(id)
 	if current.Running {
 		return true, fmt.Sprintf("Worker daemon sudah aktif (PID %d)", current.PID), current.PID
 	}
 	pdir := h.GetProfileHome(id)
-	cmd := exec.Command(h.binPath, "remote-control", "start")
+	if fi, err := os.Stat(pdir); err != nil || !fi.IsDir() {
+		return false, "Worker profile tidak ditemukan", 0
+	}
+	args := []string{"remote-control", "start"}
+	if strings.TrimSpace(instanceName) != "" {
+		args = append(args, "--name", strings.TrimSpace(instanceName))
+	}
+	if sessionScoped {
+		args = append(args, "--session")
+	}
+	cmd := exec.Command(h.binPath, args...)
 	cmd.Dir = pdir
 	cmd.Env = append(os.Environ(),
 		fmt.Sprintf("HOME=%s", pdir),
@@ -537,6 +504,8 @@ func (h *Handler) LogoutWorker(id string) error {
 	_ = os.Remove(tokBak)
 
 	activeSessions.Delete(id)
+	h.clearWorkerAvatar(id)
+	h.notifyWorkersChanged(id)
 
 	pidFile := fmt.Sprintf("/tmp/agy_login_%s.pid", id)
 	if data, err := os.ReadFile(pidFile); err == nil {
@@ -552,13 +521,31 @@ func (h *Handler) LogoutWorker(id string) error {
 
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/workers", h.HandleListWorkers)
+	mux.HandleFunc("GET /api/workers/stream", h.HandleWorkersStream)
+	mux.HandleFunc("POST /api/workers", h.HandleCreateWorker)
 	mux.HandleFunc("GET /api/workers/", h.HandleWorkersSlash)
 	mux.HandleFunc("GET /api/workers/{id}", h.HandleGetWorker)
 	mux.HandleFunc("GET /api/workers/{id}/", h.HandleGetWorker)
+	mux.HandleFunc("DELETE /api/workers/{id}", h.HandleDeleteWorker)
+	mux.HandleFunc("POST /api/workers/{id}/clone", h.HandleCloneWorker)
+	mux.HandleFunc("GET /api/workers/{id}/config", h.HandleGetConfig)
+	mux.HandleFunc("PATCH /api/workers/{id}/config", h.HandleUpdateConfig)
+	mux.HandleFunc("POST /api/workers/auto-execute", h.HandleApplyAllAutoExecute)
+	mux.HandleFunc("GET /api/workers/{id}/palette", h.HandleWorkerPalette)
+	mux.HandleFunc("POST /api/workers/{id}/tasks/{pid}/kill", h.HandleKillWorkerTask)
+	mux.HandleFunc("GET /api/workers/{id}/mcp", h.HandleListMCP)
+	mux.HandleFunc("POST /api/workers/{id}/mcp", h.HandleAddMCP)
+	mux.HandleFunc("POST /api/workers/{id}/mcp/{name}/toggle", h.HandleToggleMCP)
+	mux.HandleFunc("DELETE /api/workers/{id}/mcp/{name}", h.HandleRemoveMCP)
+	mux.HandleFunc("GET /api/workers/{id}/plugins", h.HandleListPlugins)
+	mux.HandleFunc("POST /api/workers/{id}/plugins/install", h.HandleInstallPlugin)
+	mux.HandleFunc("POST /api/workers/{id}/plugins/{name}/toggle", h.HandleTogglePlugin)
+	mux.HandleFunc("DELETE /api/workers/{id}/plugins/{name}", h.HandleUninstallPlugin)
 	mux.HandleFunc("GET /api/workers/{id}/transcripts", h.HandleTranscripts)
 	mux.HandleFunc("GET /api/workers/{id}/changes", h.HandleFileChanges)
 	mux.HandleFunc("GET /api/workers/{id}/conversations", h.HandleConversations)
 	mux.HandleFunc("GET /api/workers/{id}/conversations/{cid}/messages", h.HandleMessages)
+	mux.HandleFunc("GET /api/workers/{id}/conversations/{cid}/stream", h.HandleStreamConversation)
 	mux.HandleFunc("GET /api/workers/{id}/daemon/status", h.HandleDaemonStatus)
 	mux.HandleFunc("POST /api/workers/{id}/daemon/start", h.HandleDaemonStart)
 	mux.HandleFunc("POST /api/workers/{id}/daemon/stop", h.HandleDaemonStop)
@@ -571,6 +558,8 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/workers/{id}/prompt/enhance", h.HandlePromptEnhance)
 	mux.HandleFunc("POST /api/prompt/enhance", h.HandlePromptEnhance)
 	mux.HandleFunc("POST /api/ai/chat", h.HandleAiChat)
+	mux.HandleFunc("GET /api/karouter/status", h.HandleKarouterStatus)
+	mux.HandleFunc("GET /api/karouter/models", h.HandleKarouterModels)
 	mux.HandleFunc("GET /api/project/meta", h.HandleProjectMeta)
 	mux.HandleFunc("POST /api/workers/{id}/prompt", h.HandlePrompt)
 	mux.HandleFunc("GET /api/workers/{id}/file", h.HandleGetFile)
@@ -580,11 +569,20 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/skills", h.HandleSaveSkill)
 	mux.HandleFunc("POST /api/skills/install", h.HandleInstallSkill)
 	mux.HandleFunc("DELETE /api/skills/{name}", h.HandleDeleteSkill)
+	mux.HandleFunc("GET /api/rules", h.HandleGetRules)
+	mux.HandleFunc("PUT /api/rules", h.HandleSaveRules)
 }
 
 func (h *Handler) HandleListWorkers(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("refresh") == "1" {
+		h.InvalidateAvatars()
+		go h.warmupAvatars(true)
+	}
 	workers := h.ListWorkers()
-	auth.WriteJSON(w, http.StatusOK, map[string]any{"workers": workers})
+	auth.WriteJSON(w, http.StatusOK, map[string]any{
+		"workers": workers,
+		"nextId":  h.NextAvailableWorkerID(),
+	})
 }
 
 func (h *Handler) HandleWorkersSlash(w http.ResponseWriter, r *http.Request) {
@@ -635,7 +633,15 @@ func (h *Handler) HandleDaemonStart(w http.ResponseWriter, r *http.Request) {
 		auth.WriteError(w, code, msg)
 		return
 	}
-	success, msg, pid := h.StartDaemon(id)
+	var req struct {
+		Name    string `json:"name"`
+		Session bool   `json:"session"`
+	}
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&req)
+	}
+	success, msg, pid := h.StartDaemonWithOpts(id, req.Name, req.Session)
+	h.notifyWorkersChanged(id)
 	worker, _ := h.GetWorker(id)
 	resp := map[string]any{
 		"success": success,
@@ -655,6 +661,7 @@ func (h *Handler) HandleDaemonStop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	success, msg := h.StopDaemon(id)
+	h.notifyWorkersChanged(id)
 	worker, _ := h.GetWorker(id)
 	auth.WriteJSON(w, http.StatusOK, map[string]any{
 		"success": success,
@@ -663,29 +670,19 @@ func (h *Handler) HandleDaemonStop(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (h *Handler) HandleUsage(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	if code, msg := ValidateWorkerID(id); code != 0 {
-		auth.WriteError(w, code, msg)
-		return
-	}
-	u := h.GetUsage(id)
-	if u == nil {
-		auth.WriteError(w, http.StatusNotFound, "Worker not found")
-		return
-	}
-	auth.WriteJSON(w, http.StatusOK, u)
-}
-
 func (h *Handler) HandleActivate(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if code, msg := ValidateWorkerID(id); code != 0 {
 		auth.WriteError(w, code, msg)
 		return
 	}
-	worker, _ := h.GetWorker(id)
+	worker, err := h.GetWorker(id)
+	if err != nil {
+		auth.WriteError(w, http.StatusNotFound, "Worker profile not found")
+		return
+	}
 	msg := "Worker diinisialisasi"
-	if worker != nil && worker.Authenticated {
+	if worker.Authenticated {
 		msg = "Worker aktif"
 	}
 	auth.WriteJSON(w, http.StatusOK, map[string]any{
@@ -763,7 +760,10 @@ func (h *Handler) HandleAuthSubmit(w http.ResponseWriter, r *http.Request) {
 
 	if strings.Contains(outStr, "OK:") {
 		msg := strings.TrimSpace(strings.TrimPrefix(outStr, "OK:"))
+		h.clearWorkerAvatar(id)
+		h.refreshWorkerAvatarNow(id)
 		worker, _ := h.GetWorker(id)
+		h.notifyWorkersChanged(id)
 		auth.WriteJSON(w, http.StatusOK, map[string]any{
 			"success": true,
 			"message": msg,
@@ -781,7 +781,10 @@ func (h *Handler) HandleAuthSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.clearWorkerAvatar(id)
+	h.refreshWorkerAvatarNow(id)
 	worker, _ := h.GetWorker(id)
+	h.notifyWorkersChanged(id)
 	auth.WriteJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"message": "Login berhasil",
@@ -804,10 +807,20 @@ func (h *Handler) HandleAuthLogout(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func cleanEnhancedPromptOutput(raw string) string {
+	txt := strings.TrimSpace(raw)
+	txt = strings.ReplaceAll(txt, "**", "")
+	txt = strings.ReplaceAll(txt, "```", "")
+	return strings.TrimSpace(txt)
+}
+
 func (h *Handler) HandlePromptEnhance(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Prompt string `json:"prompt"`
-		Worker string `json:"worker"`
+		Prompt         string `json:"prompt"`
+		Worker         string `json:"worker"`
+		Model          string `json:"model"`
+		Provider       string `json:"provider"`
+		ProjectContext string `json:"projectContext"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req)
 	rawPrompt := strings.TrimSpace(req.Prompt)
@@ -820,16 +833,51 @@ func (h *Handler) HandlePromptEnhance(w http.ResponseWriter, r *http.Request) {
 		workerID = pathID
 	}
 	if workerID == "" {
-		workerID = "agy10"
+		workerID = "agy01"
 	}
 
-	keysPath := "/opt/data/home/agy-profiles/gemini_keys_pool.json"
-	instruction := fmt.Sprintf("Anda adalah Senior Prompt Engineer. Sempurnakan draf instruksi pengguna berikut menjadi instruksi coding agent yang presisi, terstruktur, profesional, dan actionable.\n\nATURAN MUTLAK:\n1. WAJIB MENGGUNAKAN BAHASA INDONESIA YANG JELAS DAN MUDAH DIPAHAMI.\n2. Tuliskan HANYA hasil prompt yang telah disempurnakan tanpa pengantar, tanpa penjelasan, dan tanpa basa-basi.\n3. Jangan gunakan simbol markdown asterik (**) atau pagar (#).\n\nInstruksi Pengguna:\n%s", rawPrompt)
+	ctxLine := strings.TrimSpace(req.ProjectContext)
+	sysPrompt := "Anda adalah Senior Prompt Engineer. Sempurnakan draf instruksi pengguna berikut menjadi instruksi eksekusi coding agent yang presisi, terstruktur, padat, dan siap dijalankan. WAJIB gunakan Bahasa Indonesia yang jelas. Tulis HANYA hasil prompt tanpa pembuka, tanpa penjelasan tambahan, dan tanpa simbol markdown (** atau ```)."
+	userMsg := rawPrompt
+	if ctxLine != "" {
+		userMsg = fmt.Sprintf("Konteks Proyek:\n%s\n\nPermintaan Pengguna:\n%s", ctxLine, rawPrompt)
+	}
+
+	prefProvider := strings.ToLower(strings.TrimSpace(req.Provider))
+	if prefProvider == "" || prefProvider == "karouter" {
+		ctxRouter, cancelRouter := context.WithTimeout(r.Context(), 15*time.Second)
+		routerRes, routerErr := callKaRouterChat(
+			ctxRouter,
+			req.Model,
+			[]map[string]string{
+				{"role": "system", "content": sysPrompt},
+				{"role": "user", "content": userMsg},
+			},
+			900,
+			0.2,
+		)
+		cancelRouter()
+		if routerErr == nil && routerRes != nil {
+			cleanTxt := cleanEnhancedPromptOutput(routerRes.Content)
+			if len(cleanTxt) > 5 {
+				auth.WriteJSON(w, http.StatusOK, map[string]any{
+					"success":        true,
+					"enhancedPrompt": cleanTxt,
+					"originalPrompt": rawPrompt,
+					"providerUsed":   "karouter",
+					"routedProvider": routerRes.RoutedProvider,
+					"routedModel":    routerRes.RoutedModel,
+				})
+				return
+			}
+		}
+	}
+
+	instruction := fmt.Sprintf("%s\n\n%s", sysPrompt, userMsg)
 
 	bynaraKeys := []string{}
-	// Pool key ByNara via env (JANGAN hardcode di source publik):
-	//   BYNARA_KEYS="sk-...,sk-..." di .env
 	for _, k := range strings.Split(os.Getenv("BYNARA_KEYS"), ",") {
+		k = strings.TrimSpace(k)
 		if k != "" {
 			bynaraKeys = append(bynaraKeys, k)
 		}
@@ -838,12 +886,12 @@ func (h *Handler) HandlePromptEnhance(w http.ResponseWriter, r *http.Request) {
 		bBody, _ := json.Marshal(map[string]any{
 			"model": "stepfun-3.7-flash",
 			"messages": []map[string]string{
-				{"role": "system", "content": "Anda adalah Senior Prompt Engineer. Sempurnakan draf instruksi pengguna menjadi instruksi eksekusi teknis yang presisi. WAJIB 100% MENGGUNAKAN BAHASA INDONESIA YANG MUDAH DIPAHAMI. Tuliskan HANYA hasil prompt tanpa pengantar, tanpa basa-basi, dan tanpa simbol markdown asterik (**)."},
-				{"role": "user", "content": rawPrompt},
+				{"role": "system", "content": sysPrompt},
+				{"role": "user", "content": userMsg},
 			},
 			"temperature": 0.2,
 		})
-		bCtx, bCancel := context.WithTimeout(r.Context(), 5*time.Second)
+		bCtx, bCancel := context.WithTimeout(r.Context(), 6*time.Second)
 		bReq, _ := http.NewRequestWithContext(bCtx, http.MethodPost, "https://router.bynara.id/v1/chat/completions", bytes.NewReader(bBody))
 		bReq.Header.Set("Content-Type", "application/json")
 		bReq.Header.Set("Authorization", "Bearer "+bKey)
@@ -859,78 +907,28 @@ func (h *Handler) HandlePromptEnhance(w http.ResponseWriter, r *http.Request) {
 			}
 			if json.NewDecoder(bResp.Body).Decode(&bRes) == nil && len(bRes.Choices) > 0 {
 				_ = bResp.Body.Close()
-				cleanTxt := strings.TrimSpace(bRes.Choices[0].Message.Content)
-				cleanTxt = strings.ReplaceAll(cleanTxt, "**", "")
-				cleanTxt = strings.ReplaceAll(cleanTxt, "```", "")
+				cleanTxt := cleanEnhancedPromptOutput(bRes.Choices[0].Message.Content)
 				if len(cleanTxt) > 5 {
 					auth.WriteJSON(w, http.StatusOK, map[string]any{
 						"success":        true,
 						"enhancedPrompt": cleanTxt,
 						"originalPrompt": rawPrompt,
+						"providerUsed":   "bynara",
+						"routedModel":    "stepfun-3.7-flash",
 					})
 					return
 				}
 			}
 			_ = bResp.Body.Close()
-		}
-	}
-
-	if keysData, err := os.ReadFile(keysPath); err == nil {
-		var pool struct {
-			Keys []struct {
-				APIKey string `json:"api_key"`
-			} `json:"keys"`
-		}
-		if json.Unmarshal(keysData, &pool) == nil {
-			for _, k := range pool.Keys {
-				if strings.HasPrefix(k.APIKey, "AIza") {
-					for _, model := range []string{"gemini-2.5-flash", "gemini-3.8-flash"} {
-						url := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s", model, k.APIKey)
-						bodyPayload, _ := json.Marshal(map[string]any{
-							"contents": []map[string]any{
-								{"parts": []map[string]string{{"text": instruction}}},
-							},
-						})
-						ctxReq, cancelReq := context.WithTimeout(r.Context(), 3*time.Second)
-						httpReq, _ := http.NewRequestWithContext(ctxReq, http.MethodPost, url, bytes.NewReader(bodyPayload))
-						httpReq.Header.Set("Content-Type", "application/json")
-						resp, errH := http.DefaultClient.Do(httpReq)
-						cancelReq()
-						if errH == nil && resp.StatusCode == http.StatusOK {
-							var resBody struct {
-								Candidates []struct {
-									Content struct {
-										Parts []struct {
-											Text string `json:"text"`
-										} `json:"parts"`
-									} `json:"content"`
-								} `json:"candidates"`
-							}
-							_ = json.NewDecoder(resp.Body).Decode(&resBody)
-							_ = resp.Body.Close()
-							if len(resBody.Candidates) > 0 && len(resBody.Candidates[0].Content.Parts) > 0 {
-								txt := strings.TrimSpace(resBody.Candidates[0].Content.Parts[0].Text)
-								if len(txt) > 10 {
-									auth.WriteJSON(w, http.StatusOK, map[string]any{
-										"success":        true,
-										"enhancedPrompt": txt,
-										"originalPrompt": rawPrompt,
-									})
-									return
-								}
-							}
-						}
-					}
-					break
-				}
-			}
+		} else if bResp != nil {
+			_ = bResp.Body.Close()
 		}
 	}
 
 	pdir := h.GetProfileHome(workerID)
-	ctxExec, cancelExec := context.WithTimeout(r.Context(), 10*time.Second)
+	ctxExec, cancelExec := context.WithTimeout(r.Context(), 12*time.Second)
 	defer cancelExec()
-	cmd := exec.CommandContext(ctxExec, h.binPath, "--model", "gemini-3.8-flash", "--print", instruction)
+	cmd := exec.CommandContext(ctxExec, h.binPath, "--model", "gemini-4-hydrogen-low", "--print", instruction)
 	cmd.Dir = pdir
 	cmd.Env = append(os.Environ(),
 		fmt.Sprintf("HOME=%s", pdir),
@@ -939,23 +937,20 @@ func (h *Handler) HandlePromptEnhance(w http.ResponseWriter, r *http.Request) {
 	)
 	out, err := cmd.Output()
 	if err == nil {
-		txt := strings.TrimSpace(string(out))
+		txt := cleanEnhancedPromptOutput(string(out))
 		if len(txt) > 15 {
 			auth.WriteJSON(w, http.StatusOK, map[string]any{
 				"success":        true,
 				"enhancedPrompt": txt,
 				"originalPrompt": rawPrompt,
+				"providerUsed":   "agy",
+				"routedModel":    "gemini-4-hydrogen-low",
 			})
 			return
 		}
 	}
 
-	fallbackText := fmt.Sprintf("Analisis project dan implementasikan permintaan berikut dengan standar produksi:\n\n- Sasaran: %s\n- Validasi semua input dan error handling secara komprehensif.\n- Jalankan pengujian dan pastikan integritas sistem terjaga.", rawPrompt)
-	auth.WriteJSON(w, http.StatusOK, map[string]any{
-		"success":        true,
-		"enhancedPrompt": fallbackText,
-		"originalPrompt": rawPrompt,
-	})
+	auth.WriteError(w, http.StatusBadGateway, "KaRouter & AI Enhancer sedang tidak tersedia")
 }
 
 var (
@@ -1025,12 +1020,35 @@ func (h *Handler) HandleAiChat(w http.ResponseWriter, r *http.Request) {
 
 	soulText := getSoulPrompt()
 
+	if provider == "" || provider == "karouter" {
+		var routerMsgs []map[string]string
+		routerMsgs = append(routerMsgs, map[string]string{"role": "system", "content": soulText})
+		for _, m := range req.Messages {
+			if m.Role != "system" {
+				routerMsgs = append(routerMsgs, map[string]string{"role": m.Role, "content": m.Content})
+			}
+		}
+		ctxRouter, cancelRouter := context.WithTimeout(r.Context(), 25*time.Second)
+		rRes, rErr := callKaRouterChat(ctxRouter, req.Model, routerMsgs, 4096, 0.3)
+		cancelRouter()
+		if rErr == nil && rRes != nil {
+			auth.WriteJSON(w, http.StatusOK, map[string]any{
+				"role":           "assistant",
+				"content":        rRes.Content,
+				"providerUsed":   "karouter",
+				"routedProvider": rRes.RoutedProvider,
+				"routedModel":    rRes.RoutedModel,
+			})
+			return
+		}
+	}
+
 	if provider == "gemini" || strings.Contains(model, "gemini") {
-		gemModel := "gemini-3.6-flash"
-		if strings.Contains(model, "3.8") {
-			gemModel = "gemini-3.8-flash"
+		gemModel := "gemini-2.5-flash"
+		if strings.Contains(model, "4-hydrogen") || strings.Contains(model, "3.8") {
+			gemModel = "gemini-3-flash-preview"
 		} else if strings.Contains(model, "3.6") {
-			gemModel = "gemini-3.6-flash"
+			gemModel = "gemini-2.5-flash"
 		} else if strings.Contains(model, "lite") {
 			gemModel = "gemini-3.1-flash-lite-preview"
 		} else if strings.Contains(model, "pro") {

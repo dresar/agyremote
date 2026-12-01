@@ -144,4 +144,16 @@ func TestRegisterRoutes(t *testing.T) {
 	if recUp.Code != http.StatusOK {
 		t.Fatalf("expected 200 from registered /api/antigravity/update, got %d", recUp.Code)
 	}
+
+	parsed := parseModelsOutput("gemini-4-hydrogen-xhigh  Gemini 4 Hydrogen (XHigh)\ngemini-4-hydrogen-high   Gemini 4 Hydrogen (High)\n")
+	if len(parsed) != 2 || parsed[0].ID != "gemini-4-hydrogen-xhigh" || parsed[0].Badge != "XHigh" {
+		t.Fatalf("unexpected parsed models: %+v", parsed)
+	}
+
+	reqMod := httptest.NewRequest(http.MethodGet, "/api/models", nil)
+	recMod := httptest.NewRecorder()
+	mux.ServeHTTP(recMod, reqMod)
+	if recMod.Code != http.StatusOK {
+		t.Fatalf("expected 200 from /api/models, got %d", recMod.Code)
+	}
 }

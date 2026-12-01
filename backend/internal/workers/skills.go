@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -69,10 +70,7 @@ func parseSkillFrontmatter(content string) (string, string) {
 }
 
 func (h *Handler) resolveTargetWorkers(targets []string) []string {
-	allWorkers := make([]string, 0, 15)
-	for i := 1; i <= 15; i++ {
-		allWorkers = append(allWorkers, fmt.Sprintf("agy%02d", i))
-	}
+	allWorkers := h.DiscoverWorkerIDs()
 	if len(targets) == 0 {
 		return allWorkers
 	}
@@ -84,7 +82,7 @@ func (h *Handler) resolveTargetWorkers(targets []string) []string {
 	resolved := make([]string, 0, len(targets))
 	for _, t := range targets {
 		norm := strings.ToLower(strings.TrimSpace(t))
-		if strings.HasPrefix(norm, "agy") {
+		if code, _ := ValidateWorkerID(norm); code == 0 {
 			resolved = append(resolved, norm)
 		}
 	}
@@ -98,8 +96,7 @@ func (h *Handler) ListAllSkills() []SkillItem {
 	skillMap := make(map[string]*SkillItem)
 	orderedNames := make([]string, 0)
 
-	for i := 1; i <= 15; i++ {
-		wID := fmt.Sprintf("agy%02d", i)
+	for _, wID := range h.DiscoverWorkerIDs() {
 		pdir := h.GetProfileHome(wID)
 		skillsDir := filepath.Join(pdir, ".gemini", "config", "skills")
 		entries, err := os.ReadDir(skillsDir)
@@ -155,8 +152,7 @@ func (h *Handler) ListAllSkills() []SkillItem {
 }
 
 func (h *Handler) GetSkillDetail(name string) (*SkillDetailResponse, error) {
-	for i := 1; i <= 15; i++ {
-		wID := fmt.Sprintf("agy%02d", i)
+	for _, wID := range h.DiscoverWorkerIDs() {
 		pdir := h.GetProfileHome(wID)
 		mdPath := filepath.Join(pdir, ".gemini", "config", "skills", name, "SKILL.md")
 		if data, err := os.ReadFile(mdPath); err == nil {
@@ -245,6 +241,9 @@ func (h *Handler) HandleListSkills(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) HandleGetSkill(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
+	if unescaped, err := url.PathUnescape(name); err == nil && unescaped != "" {
+		name = unescaped
+	}
 	if name == "" {
 		auth.WriteError(w, http.StatusBadRequest, "Skill name is required")
 		return
@@ -345,6 +344,9 @@ func (h *Handler) HandleInstallSkill(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) HandleDeleteSkill(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
+	if unescaped, err := url.PathUnescape(name); err == nil && unescaped != "" {
+		name = unescaped
+	}
 	if name == "" {
 		auth.WriteError(w, http.StatusBadRequest, "Skill name is required")
 		return

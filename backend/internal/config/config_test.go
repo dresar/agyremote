@@ -7,12 +7,20 @@ import (
 )
 
 func TestLoadConfigDefault(t *testing.T) {
+	t.Setenv("PORT", "")
+	t.Setenv("HOST", "")
+	t.Setenv("ADMIN_AUTH_KEY", "")
+
 	cfg := LoadConfig("/nonexistent/.env")
 	if cfg.Port != 8787 && cfg.Port != 8788 {
 		t.Fatalf("expected port 8787 (default) atau 8788 (.env VPS), got %d", cfg.Port)
 	}
 	if cfg.Host != "127.0.0.1" {
 		t.Fatalf("expected host 127.0.0.1, got %s", cfg.Host)
+	}
+	// Fail-closed: default kosong; nilai riil berasal dari .env (ADMIN_AUTH_KEY)
+	if cfg.AdminAuthKey == "agy-cluster-control-2026" {
+		t.Fatalf("hardcoded default key masih ada di source publik!")
 	}
 	if cfg.ProfilesRoot != "/opt/data/home/agy-profiles" {
 		t.Fatalf("expected profiles root /opt/data/home/agy-profiles, got %s", cfg.ProfilesRoot)
@@ -26,6 +34,10 @@ func TestLoadConfigDefault(t *testing.T) {
 }
 
 func TestLoadConfigFromEnvFile(t *testing.T) {
+	t.Setenv("PORT", "")
+	t.Setenv("HOST", "")
+	t.Setenv("ADMIN_AUTH_KEY", "")
+
 	tmpDir := t.TempDir()
 	envFile := filepath.Join(tmpDir, ".env")
 	content := "PORT=9999\n# comment\nHOST=\"0.0.0.0\"\nADMIN_AUTH_KEY='custom-key'\n"
@@ -64,5 +76,24 @@ func TestDefaultConfig(t *testing.T) {
 	cfg := DefaultConfig()
 	if cfg == nil {
 		t.Fatal("expected non-nil config")
+	}
+}
+
+func TestLoadConfigExportsToProcessEnv(t *testing.T) {
+	tmpDir := t.TempDir()
+	envFile := filepath.Join(tmpDir, ".env")
+	content := "TEST_EXPORTED_KEY=exported_val\nTEST_EXISTING_KEY=env_val\n"
+	if err := os.WriteFile(envFile, []byte(content), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("TEST_EXISTING_KEY", "process_val")
+	_ = LoadConfig(envFile)
+
+	if got := os.Getenv("TEST_EXPORTED_KEY"); got != "exported_val" {
+		t.Fatalf("expected TEST_EXPORTED_KEY to be 'exported_val', got %q", got)
+	}
+	if got := os.Getenv("TEST_EXISTING_KEY"); got != "process_val" {
+		t.Fatalf("expected TEST_EXISTING_KEY to remain 'process_val', got %q", got)
 	}
 }

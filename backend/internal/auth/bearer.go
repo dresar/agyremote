@@ -20,6 +20,12 @@ var (
 		"/api/ai",
 		"/api/project",
 		"/api/skills",
+		"/api/rules",
+		"/api/models",
+		"/api/agents",
+		"/api/mcp",
+		"/api/plugins",
+		"/api/karouter",
 	}
 )
 

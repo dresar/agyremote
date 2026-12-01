@@ -1,19 +1,22 @@
 package workers
 
 import (
+	"context"
 	"database/sql"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	_ "modernc.org/sqlite"
 )
 
 func TestValidateWorkerID(t *testing.T) {
-	validIDs := []string{"agy01", "agy02", "agy05", "agy10", "agy15"}
+	validIDs := []string{"agy01", "agy02", "agy05", "agy10", "agy15", "agy16", "agy100", "agy-riset"}
 	for _, id := range validIDs {
 		code, msg := ValidateWorkerID(id)
 		if code != 0 || msg != "" {
@@ -41,8 +44,6 @@ func TestValidateWorkerID(t *testing.T) {
 
 	invalidIDs := []string{
 		"agy00",
-		"agy16",
-		"agy99",
 		"agy1",
 		"AGY01",
 		"worker01",
@@ -110,9 +111,11 @@ func TestGetWorkerAndListWorkers(t *testing.T) {
 
 	_, err := h.GetWorker("agy99")
 	if err == nil {
-		t.Fatal("expected error for agy99")
+		t.Fatal("expected error for nonexistent agy99")
 	}
 
+	pdir1 := filepath.Join(tmpDir, "agy01")
+	_ = os.MkdirAll(filepath.Join(pdir1, ".gemini", "config"), 0755)
 	wUnauth, err := h.GetWorker("agy01")
 	if err != nil {
 		t.Fatal(err)
@@ -157,8 +160,37 @@ func TestGetWorkerAndListWorkers(t *testing.T) {
 	}
 
 	workersList := h.ListWorkers()
-	if len(workersList) != 15 {
-		t.Fatalf("expected 15 workers, got %d", len(workersList))
+	if len(workersList) != 2 {
+		t.Fatalf("expected 2 discovered workers, got %d", len(workersList))
+	}
+
+	created, code, msg := h.CreateWorker(CreateWorkerRequest{ID: "agy16", Hostname: "eka-16"})
+	if code != http.StatusCreated || created == nil {
+		t.Fatalf("expected create agy16 success, got code=%d msg=%s", code, msg)
+	}
+	if created.ID != "agy16" || created.Hostname != "eka-16" {
+		t.Fatalf("unexpected created worker: %+v", created)
+	}
+
+	cloned, cCode, cMsg := h.CloneWorker("agy02", CloneWorkerRequest{TargetID: "agy17"})
+	if cCode != http.StatusCreated || cloned == nil {
+		t.Fatalf("expected clone agy17 success, got code=%d msg=%s", cCode, cMsg)
+	}
+	if cloned.Authenticated {
+		t.Fatal("cloned worker should not inherit auth by default")
+	}
+	if cloned.Hostname != "eka-17" {
+		t.Fatalf("expected eka-17, got %s", cloned.Hostname)
+	}
+
+	if dCode, _ := h.DeleteWorker("agy01", false); dCode != http.StatusForbidden {
+		t.Fatalf("expected 403 deleting agy01, got %d", dCode)
+	}
+	if dCode, dMsg := h.DeleteWorker("agy17", false); dCode != http.StatusOK {
+		t.Fatalf("expected 200 deleting agy17, got %d (%s)", dCode, dMsg)
+	}
+	if h.ProfileExists("agy17") {
+		t.Fatal("agy17 should be removed after delete")
 	}
 }
 
@@ -318,6 +350,7 @@ func TestTranscriptsAndMessages(t *testing.T) {
 
 func TestHTTPHandlers(t *testing.T) {
 	tmpDir := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(tmpDir, "agy01", ".gemini", "config"), 0755)
 	h := NewHandler(tmpDir, "", "")
 	mux := http.NewServeMux()
 	h.RegisterRoutes(mux)
@@ -444,5 +477,165 @@ func TestSkillManagement(t *testing.T) {
 	skillsAfter := h.ListAllSkills()
 	if len(skillsAfter) != 1 || len(skillsAfter[0].Workers) != 1 {
 		t.Fatalf("expected 1 skill remaining with 1 worker, got %+v", skillsAfter)
+	}
+}
+
+func TestUsageUnauthenticatedAndKaRouterMock(t *testing.T) {
+	tmpDir := t.TempDir()
+	h := NewHandler(tmpDir, "", "")
+	_ = os.MkdirAll(filepath.Join(tmpDir, "agy01", ".gemini", "antigravity-cli"), 0755)
+
+	u := h.GetUsageFresh("agy01", true)
+	if u == nil {
+		t.Fatal("expected non-nil usage")
+	}
+	if u.Source != "unauthenticated" {
+		t.Fatalf("expected unauthenticated source, got %s", u.Source)
+	}
+	if u.Gemini.WeeklyPercentLeft != nil || u.ClaudeGpt.WeeklyPercentLeft != nil {
+		t.Fatalf("expected nil quota percentages when unauthenticated, got %+v", u)
+	}
+
+	cid := "test-conv-123"
+	logDir := filepath.Join(tmpDir, "agy01", ".gemini", "antigravity-cli", "brain", cid, ".system_generated", "logs")
+	_ = os.MkdirAll(logDir, 0755)
+	longPad := strings.Repeat("x", 90000)
+	line1 := `{"step_index":0,"type":"USER_INPUT","created_at":"2026-11-27T04:00:00Z","content":"<USER_REQUEST>halo</USER_REQUEST>"}`
+	line2 := `{"step_index":1,"type":"PLANNER_RESPONSE","created_at":"2026-11-27T04:00:02Z","thinking":"plan","content":"` + longPad + `","input_tokens":120,"output_tokens":30}`
+	_ = os.WriteFile(filepath.Join(logDir, "transcript.jsonl"), []byte(line1+"\n"+line2+"\n"), 0644)
+
+	msgs := h.GetConversationMessages("agy01", cid)
+	if len(msgs.Messages) != 2 {
+		t.Fatalf("expected 2 messages including >90KB line, got %d", len(msgs.Messages))
+	}
+	if msgs.Messages[1].Thinking != "plan" || msgs.Messages[1].Usage == nil || msgs.Messages[1].Usage.TotalTokens != 150 {
+		t.Fatalf("unexpected enriched agent message: %+v", msgs.Messages[1])
+	}
+
+	mockGW := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/health" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"status":"ok","version":"4.1.0","pool":{"healthy":5,"total":5,"providers":2}}`))
+			return
+		}
+		if r.URL.Path == "/v1/models" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":[{"id":"auto","provider":"karouter","is_default":true}]}`))
+			return
+		}
+		if r.URL.Path == "/v1/chat/completions" {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("X-Gateway-Model", "agnes-3.0-flash")
+			w.Header().Set("X-Gateway-Provider", "agnes")
+			_, _ = w.Write([]byte(`{"model":"agnes-3.0-flash","choices":[{"message":{"content":"Prompt terstruktur siap pakai"}}],"usage":{"total_tokens":42}}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer mockGW.Close()
+
+	t.Setenv("KAROUTER_URL", mockGW.URL)
+	t.Setenv("KAROUTER_API_KEY", "test-key")
+
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+
+	reqSt := httptest.NewRequest(http.MethodGet, "/api/karouter/status", nil)
+	recSt := httptest.NewRecorder()
+	mux.ServeHTTP(recSt, reqSt)
+	if recSt.Code != http.StatusOK || !strings.Contains(recSt.Body.String(), `"online":true`) {
+		t.Fatalf("unexpected karouter status: code=%d body=%s", recSt.Code, recSt.Body.String())
+	}
+
+	reqMod := httptest.NewRequest(http.MethodGet, "/api/karouter/models", nil)
+	recMod := httptest.NewRecorder()
+	mux.ServeHTTP(recMod, reqMod)
+	if recMod.Code != http.StatusOK || !strings.Contains(recMod.Body.String(), `"auto"`) {
+		t.Fatalf("unexpected karouter models: code=%d body=%s", recMod.Code, recMod.Body.String())
+	}
+
+	reqEnh := httptest.NewRequest(http.MethodPost, "/api/prompt/enhance", strings.NewReader(`{"prompt":"buatkan login page","provider":"karouter","model":"auto"}`))
+	recEnh := httptest.NewRecorder()
+	mux.ServeHTTP(recEnh, reqEnh)
+	if recEnh.Code != http.StatusOK {
+		t.Fatalf("expected 200 enhance, got %d: %s", recEnh.Code, recEnh.Body.String())
+	}
+	var enhResp map[string]any
+	if err := json.Unmarshal(recEnh.Body.Bytes(), &enhResp); err != nil || enhResp["providerUsed"] != "karouter" || enhResp["routedModel"] != "agnes-3.0-flash" {
+		t.Fatalf("unexpected enhance response: %v", enhResp)
+	}
+}
+
+func TestDynamicAvatarAndSSEStream(t *testing.T) {
+	mockGoogle := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		authHdr := r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "application/json")
+		if authHdr == "Bearer tok-user-a" {
+			_, _ = w.Write([]byte(`{"picture":"https://example.com/a.jpg"}`))
+			return
+		}
+		if authHdr == "Bearer tok-user-b" {
+			_, _ = w.Write([]byte(`{"picture":"https://example.com/b.jpg"}`))
+			return
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer mockGoogle.Close()
+
+	origEndpoint := userinfoEndpoint
+	userinfoEndpoint = mockGoogle.URL
+	defer func() { userinfoEndpoint = origEndpoint }()
+
+	tmpDir := t.TempDir()
+	h := NewHandler(tmpDir, "", "")
+	h.autoAvatarRefresh = true
+
+	pdir := filepath.Join(tmpDir, "agy01")
+	cliDir := filepath.Join(pdir, ".gemini", "antigravity-cli")
+	_ = os.MkdirAll(cliDir, 0755)
+	tokPath := filepath.Join(cliDir, "antigravity-oauth-token")
+
+	expFuture := time.Now().Add(30 * time.Minute).UTC().Format(time.RFC3339)
+	_ = os.WriteFile(tokPath, []byte(`{"id_token_email":"a@gmail.com","token":{"access_token":"tok-user-a","refresh_token":"r","expiry":"`+expFuture+`"}}`), 0644)
+
+	w1, err := h.GetWorker("agy01")
+	if err != nil || w1.Picture == nil || *w1.Picture != "https://example.com/a.jpg" {
+		t.Fatalf("expected dynamic avatar a.jpg, got err=%v pic=%v", err, w1.Picture)
+	}
+
+	_ = os.WriteFile(tokPath, []byte(`{"id_token_email":"b@gmail.com","token":{"access_token":"tok-user-b","refresh_token":"r","expiry":"`+expFuture+`"}}`), 0644)
+	w2, err := h.GetWorker("agy01")
+	if err != nil || w2.Picture == nil || *w2.Picture != "https://example.com/b.jpg" {
+		t.Fatalf("expected updated avatar b.jpg after email switch, got err=%v pic=%v", err, w2.Picture)
+	}
+
+	_ = h.LogoutWorker("agy01")
+	w3, err := h.GetWorker("agy01")
+	if err != nil || w3.Picture != nil {
+		t.Fatalf("expected nil picture after logout, got err=%v pic=%v", err, w3.Picture)
+	}
+
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req := httptest.NewRequest(http.MethodGet, "/api/workers/stream", nil).WithContext(ctx)
+	rec := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		mux.ServeHTTP(rec, req)
+		close(done)
+	}()
+
+	time.Sleep(30 * time.Millisecond)
+	h.notifyWorkersChanged("agy01")
+	time.Sleep(30 * time.Millisecond)
+	cancel()
+	<-done
+
+	body := rec.Body.String()
+	if !strings.Contains(body, `"type":"connected"`) || !strings.Contains(body, `"type":"workers_changed"`) {
+		t.Fatalf("expected connected and workers_changed SSE events, got: %s", body)
 	}
 }

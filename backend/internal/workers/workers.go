@@ -699,7 +699,7 @@ func (h *Handler) HandleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pyScript := "/opt/data/home/agy-profiles/login_session.py"
-	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 35*time.Second)
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, "python3", pyScript, "start", id)
@@ -715,6 +715,13 @@ func (h *Handler) HandleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	if idx := strings.Index(outStr, "ERROR:"); idx >= 0 {
+		errMsg := strings.TrimSpace(outStr[idx+len("ERROR:"):])
+		if errMsg != "" {
+			auth.WriteError(w, http.StatusBadRequest, errMsg)
+			return
+		}
+	}
 	urlFile := fmt.Sprintf("/tmp/agy_login_%s.url", id)
 	if data, errF := os.ReadFile(urlFile); errF == nil {
 		u := strings.TrimSpace(string(data))
@@ -724,6 +731,10 @@ func (h *Handler) HandleAuthLogin(w http.ResponseWriter, r *http.Request) {
 				"authUrl": u,
 				"worker":  id,
 			})
+			return
+		}
+		if strings.HasPrefix(u, "ERROR:") {
+			auth.WriteError(w, http.StatusBadRequest, strings.TrimSpace(strings.TrimPrefix(u, "ERROR:")))
 			return
 		}
 	}
@@ -751,15 +762,15 @@ func (h *Handler) HandleAuthSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	pyScript := "/opt/data/home/agy-profiles/login_session.py"
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, "python3", pyScript, "submit", id, code)
 	out, err := cmd.CombinedOutput()
 	outStr := string(out)
 
-	if strings.Contains(outStr, "OK:") {
-		msg := strings.TrimSpace(strings.TrimPrefix(outStr, "OK:"))
+	if idx := strings.Index(outStr, "OK:"); idx >= 0 {
+		msg := strings.TrimSpace(outStr[idx+len("OK:"):])
 		h.clearWorkerAvatar(id)
 		h.refreshWorkerAvatarNow(id)
 		worker, _ := h.GetWorker(id)
@@ -772,9 +783,17 @@ func (h *Handler) HandleAuthSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if strings.Contains(outStr, "ERROR:") || err != nil {
-		msg := strings.TrimSpace(strings.TrimPrefix(outStr, "ERROR:"))
+	if idx := strings.Index(outStr, "ERROR:"); idx >= 0 {
+		msg := strings.TrimSpace(outStr[idx+len("ERROR:"):])
 		if msg == "" && err != nil {
+			msg = err.Error()
+		}
+		auth.WriteError(w, http.StatusBadRequest, msg)
+		return
+	}
+	if err != nil {
+		msg := strings.TrimSpace(outStr)
+		if msg == "" {
 			msg = err.Error()
 		}
 		auth.WriteError(w, http.StatusBadRequest, msg)

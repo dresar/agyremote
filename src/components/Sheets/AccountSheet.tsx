@@ -121,7 +121,12 @@ export const AccountSheet: React.FC<AccountSheetProps> = ({
         setErrorMsg('Verifikasi kode otorisasi gagal');
       }
     } catch (err: any) {
-      setErrorMsg(err.message || 'Kode otorisasi tidak valid');
+      const msg = err?.message || 'Kode otorisasi tidak valid';
+      setErrorMsg(msg);
+      if (/tidak aktif|kedaluwarsa|jalankan start|mulai ulang/i.test(msg)) {
+        setAuthUrl(null);
+        setActiveWorkerId(null);
+      }
     } finally {
       setLoadingAction(null);
     }
@@ -379,29 +384,49 @@ export const AccountSheet: React.FC<AccountSheetProps> = ({
                             )}
                           </button>
                         </div>
-                        <div className="space-y-1.5 pt-1">
+                        <div className="space-y-2 pt-1">
+                          {errorMsg && activeWorkerId === worker.id && (
+                            <div className="p-2 rounded-md bg-rose-950/60 border border-rose-800 text-[11px] text-rose-300 flex items-center gap-1.5">
+                              <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                              <span>{errorMsg}</span>
+                            </div>
+                          )}
                           <input
                             type="text"
                             value={authCode}
-                            onChange={(e) => setAuthCode(e.target.value)}
+                            onChange={(e) => {
+                              setAuthCode(e.target.value);
+                              if (errorMsg) setErrorMsg(null);
+                            }}
                             placeholder="Tempel authorization code atau URL callback..."
-                            className="w-full p-2 rounded-md bg-[#121318] border border-[#272832] text-xs text-zinc-100 font-mono focus:outline-none focus:border-blue-500"
+                            className="w-full min-h-[42px] p-2.5 rounded-md bg-[#121318] border border-[#272832] text-xs text-zinc-100 font-mono focus:outline-none focus:border-blue-500"
                           />
-                          <button
-                            type="button"
-                            onClick={() => handleSubmitCode(worker.id)}
-                            disabled={
-                              loadingAction === `submit_${worker.id}` ||
-                              !authCode.trim()
-                            }
-                            className="w-full btn-deep-primary py-1.5 text-xs font-semibold disabled:opacity-40 flex items-center justify-center gap-1.5 cursor-pointer"
-                          >
-                            {loadingAction === `submit_${worker.id}` ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            ) : (
-                              'Verifikasi & Simpan Token'
-                            )}
-                          </button>
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleStartLogin(worker.id)}
+                              disabled={loadingAction === `login_${worker.id}`}
+                              className="btn-deep px-3 min-h-[40px] text-xs font-medium cursor-pointer shrink-0"
+                              title="Mulai Ulang Sesi"
+                            >
+                              Ulangi
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSubmitCode(worker.id)}
+                              disabled={
+                                loadingAction === `submit_${worker.id}` ||
+                                !authCode.trim()
+                              }
+                              className="flex-1 btn-deep-primary min-h-[40px] py-1.5 text-xs font-semibold disabled:opacity-40 flex items-center justify-center gap-1.5 cursor-pointer"
+                            >
+                              {loadingAction === `submit_${worker.id}` ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                'Verifikasi & Simpan Token'
+                              )}
+                            </button>
+                          </div>
                         </div>
                       </div>
                     )}

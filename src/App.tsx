@@ -692,6 +692,7 @@ export const App: React.FC = () => {
               agents={agents}
               onBack={handleHeaderBack}
               onActivate={handleActivateWorker}
+              onOpenAccount={(wid) => openAccountSheet(wid)}
               onOpenUsage={() => setIsUsageSheetOpen(true)}
               onOpenSettings={() => {
                 setPromptingWorker(null);

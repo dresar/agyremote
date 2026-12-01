@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { GoogleAvatar } from '../Common/GoogleAvatar.tsx';
 import { AGYAgentVisual } from '../Common/AGYAgentVisual.tsx';
+import { ThemeToggleButton, useAppTheme } from '../Common/ThemeToggle.tsx';
 import {
   ArrowLeft,
   MoreVertical,
@@ -12,7 +13,9 @@ import {
   Eye,
   EyeOff,
   LogOut,
-  Layers
+  Layers,
+  Sun,
+  Moon
 } from 'lucide-react';
 
 interface AppHeaderProps {
@@ -57,6 +60,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   agentState = 'online'
 }) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [theme, , toggleTheme] = useAppTheme();
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -74,12 +78,12 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   }, [isMenuOpen]);
 
   return (
-    <header className="sticky top-0 inset-x-0 w-full shrink-0 flex items-center justify-between py-2.5 px-3 bg-[#0c0d0e]/95 backdrop-blur-md border-b border-[#1f212a] z-40 select-none">
+    <header className="sticky top-0 inset-x-0 w-full shrink-0 flex items-center justify-between py-2.5 px-3 bg-[#0c0d0e]/90 backdrop-blur-xl border-b border-[#1f212a] z-40 select-none">
       <div className="flex items-center gap-2 min-w-0 flex-1">
         {canGoBack && onBack ? (
           <button
             onClick={onBack}
-            className="p-1.5 -ml-1 rounded-full text-zinc-300 hover:text-white hover:bg-[#1a1b24] active:bg-[#12131a] transition-all cursor-pointer shrink-0"
+            className="p-2 -ml-1 rounded-full text-zinc-300 hover:text-white hover:bg-[#1a1b24] active:bg-[#12131a] transition-all cursor-pointer shrink-0"
             title="Kembali"
           >
             <ArrowLeft className="w-5 h-5 stroke-[2.2]" />
@@ -94,11 +98,13 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         </div>
       </div>
 
-      <div className="flex items-center gap-1.5 shrink-0">
+      <div className="flex items-center gap-1 shrink-0">
+        <ThemeToggleButton />
+
         <div className="relative" ref={menuRef}>
           <button
             onClick={() => setIsMenuOpen((prev) => !prev)}
-            className="p-1.5 rounded-full text-zinc-400 hover:text-zinc-100 hover:bg-[#181922] transition-colors"
+            className="p-2 rounded-full text-zinc-400 hover:text-zinc-100 hover:bg-[#181922] transition-colors cursor-pointer"
             title="Menu Aksi"
           >
             <MoreVertical className="w-5 h-5 stroke-[2]" />
@@ -198,6 +204,26 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
               >
                 <RefreshCw className={`w-4 h-4 text-zinc-400 ${isLoading ? 'animate-spin' : ''}`} />
                 <span>Segarkan Data</span>
+              </button>
+
+              <button
+                onClick={() => {
+                  setIsMenuOpen(false);
+                  toggleTheme();
+                }}
+                className="w-full px-3.5 py-2.5 text-left text-zinc-200 hover:bg-[#202230] flex items-center gap-2.5 transition-colors cursor-pointer"
+              >
+                {theme === 'light' ? (
+                  <>
+                    <Moon className="w-4 h-4 text-indigo-400" />
+                    <span>Tema Gelap</span>
+                  </>
+                ) : (
+                  <>
+                    <Sun className="w-4 h-4 text-amber-400" />
+                    <span>Tema Terang</span>
+                  </>
+                )}
               </button>
 
               <button

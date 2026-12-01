@@ -10,13 +10,13 @@ interface GoogleAvatarProps {
 }
 
 const GOOGLE_COLORS = [
-  'bg-[#1a73e8]',
-  'bg-[#ea4335]',
-  'bg-[#fbbc04]',
-  'bg-[#34a853]',
-  'bg-[#9334e6]',
-  'bg-[#0288d1]',
-  'bg-[#e91e63]'
+  '#1a73e8',
+  '#ea4335',
+  '#fbbc04',
+  '#34a853',
+  '#9334e6',
+  '#0288d1',
+  '#e91e63'
 ];
 
 export const GoogleAvatar: React.FC<GoogleAvatarProps> = ({
@@ -59,7 +59,8 @@ export const GoogleAvatar: React.FC<GoogleAvatarProps> = ({
   if (cleanEmail) {
     return (
       <div
-        className={`${sizeClassName} ${bgColor} flex items-center justify-center shrink-0 text-white font-bold font-sans text-xs shadow-sm ring-1 ring-white/10 select-none`}
+        className={`${sizeClassName} flex items-center justify-center shrink-0 text-white font-bold font-sans text-xs shadow-sm ring-1 ring-white/15 select-none`}
+        style={{ backgroundColor: bgColor }}
         title={cleanEmail}
       >
         <span>{initial}</span>

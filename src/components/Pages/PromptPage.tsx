@@ -24,6 +24,7 @@ import { CodeViewerPanel } from './CodeViewerPanel.tsx';
 import { GoogleAvatar } from '../Common/GoogleAvatar.tsx';
 import { getWorkerDisplayName } from '../Cards/WorkerCard.tsx';
 import { AGYAgentVisual, type AGYAgentState } from '../Common/AGYAgentVisual.tsx';
+import { ThemeToggleButton } from '../Common/ThemeToggle.tsx';
 import { ActivityTimeline } from './ActivityTimeline.tsx';
 import { fetchConversationTranscript, type ExecutionStep, type FileChangeDetail } from '../../services/transcript.ts';
 import { MarkdownMessageView } from './MarkdownMessageView.tsx';
@@ -37,6 +38,7 @@ import { ProjectMetadataModal } from './ProjectMetadataModal.tsx';
 import {
   ArrowLeft,
   ArrowUp,
+  ArrowDown,
   Square,
   Bot,
   Terminal,
@@ -46,8 +48,6 @@ import {
   ChevronUp,
   ChevronRight,
   Copy,
-  ThumbsUp,
-  ThumbsDown,
   Check,
   Code2,
   Wand2,
@@ -73,6 +73,7 @@ interface PromptPageProps {
   agents?: AgentOption[];
   onBack: () => void;
   onActivate?: (worker: WorkerProfile) => void;
+  onOpenAccount?: (workerId: string) => void;
   onOpenUsage?: () => void;
   onOpenSettings?: () => void;
   initialPrompt?: string;
@@ -109,6 +110,7 @@ export const PromptPage: React.FC<PromptPageProps> = ({
   agents: propAgents,
   onBack,
   onActivate,
+  onOpenAccount,
   onOpenUsage,
   onOpenSettings,
   initialPrompt,
@@ -171,11 +173,16 @@ export const PromptPage: React.FC<PromptPageProps> = ({
   });
 
   const [isListening, setIsListening] = useState(false);
+  const [showScrollBtn, setShowScrollBtn] = useState(false);
   const recognitionRef = useRef<any>(null);
   const speechBaseRef = useRef<string>('');
 
   const abortRef = useRef<(() => void) | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const isNearBottomRef = useRef<boolean>(true);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
+  const optionsRef = useRef<HTMLDivElement>(null);
   const startTimeRef = useRef<number>(0);
   const timerRef = useRef<number | null>(null);
   const liveDeltaRef = useRef<string>('');
@@ -446,10 +453,54 @@ export const PromptPage: React.FC<PromptPageProps> = ({
   }, [worker.id, conversationId, isStreaming]);
 
   useEffect(() => {
-    if (scrollContainerRef.current) {
-      scrollContainerRef.current.scrollTop = scrollContainerRef.current.scrollHeight;
+    const el = scrollContainerRef.current;
+    if (el && isNearBottomRef.current) {
+      el.scrollTop = el.scrollHeight;
     }
   }, [messages, streamingDelta, streamingThinking, currentSteps]);
+
+  useEffect(() => {
+    const ta = textareaRef.current;
+    if (!ta) return;
+    ta.style.height = 'auto';
+    ta.style.height = `${Math.min(144, Math.max(40, ta.scrollHeight))}px`;
+  }, [promptText]);
+
+  useEffect(() => {
+    if (!showMoreMenu && !isOptionsOpen) return;
+    const handleOutside = (e: MouseEvent | TouchEvent) => {
+      const target = e.target as Node;
+      if (showMoreMenu && moreMenuRef.current && !moreMenuRef.current.contains(target)) {
+        setShowMoreMenu(false);
+      }
+      if (isOptionsOpen && optionsRef.current && !optionsRef.current.contains(target)) {
+        setIsOptionsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+    };
+  }, [showMoreMenu, isOptionsOpen]);
+
+  const handleChatScroll = () => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const nearBottom = distFromBottom < 120;
+    isNearBottomRef.current = nearBottom;
+    setShowScrollBtn(!nearBottom);
+  };
+
+  const scrollToBottom = () => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    isNearBottomRef.current = true;
+    setShowScrollBtn(false);
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+  };
 
   const handlePromptInputChange = (val: string) => {
     setPromptText(val);
@@ -645,7 +696,7 @@ export const PromptPage: React.FC<PromptPageProps> = ({
           out = `**Cluster Status**\n- CPU Load: \`${v.cpu.load1.toFixed(2)}\` (${v.cpu.cores} cores)\n- RAM: \`${v.memory.percent.toFixed(1)}%\`\n- Disk: \`${v.disk.percent.toFixed(1)}%\`\n- Workers: **${online}/${ws.length}** auth, **${active}** daemon aktif`;
         } else if (cmd === '/workers') {
           const ws = await fetchWorkers();
-          out = `**Workers (${ws.length})**\n` + ws.map((w) => `- \`${w.id}\` (${w.hostname || w.name}) — ${w.status}${w.daemonActive ? ' • daemon' : ''}`).join('\n');
+          out = `**Workers (${ws.length})**\n` + ws.map((w) => `- \`${w.id}\` (${getWorkerDisplayName(w)}) — ${w.status}${w.daemonActive ? ' • daemon' : ''}`).join('\n');
         } else if (cmd === '/usage') {
           const u = await fetchWorkerUsage(worker.id, true);
           out = `**Usage ${worker.id.toUpperCase()} (${u.email})**\n- Gemini 5h: \`${u.gemini.fiveHourPercentLeft ?? '-'}%\` (reset ${u.gemini.fiveHourReset})\n- Gemini 7d: \`${u.gemini.weeklyPercentLeft ?? '-'}%\`\n- Claude/GPT 5h: \`${u.claudeGpt.fiveHourPercentLeft ?? '-'}%\``;
@@ -684,6 +735,8 @@ export const PromptPage: React.FC<PromptPageProps> = ({
     };
 
     setMessages((prev) => [...prev, userMsg]);
+    isNearBottomRef.current = true;
+    setShowScrollBtn(false);
     setPromptText('');
     setShowSlashMenu(false);
     setIsStreaming(true);
@@ -956,11 +1009,11 @@ export const PromptPage: React.FC<PromptPageProps> = ({
       />
 
       <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-[#0c0d12] relative">
-        <div className="flex items-center justify-between px-2.5 sm:px-3 h-11 bg-[#10111a] border-b border-[#1f212f] shrink-0 text-xs text-zinc-300">
-          <div className="flex items-center gap-1.5 sm:gap-2 truncate min-w-0 pr-2">
+        <div className="flex items-center justify-between px-2 sm:px-3 h-12 bg-[#10111a]/95 backdrop-blur-xl border-b border-[#1f212f] shrink-0 text-xs text-zinc-300">
+          <div className="flex items-center gap-1 sm:gap-2 truncate min-w-0 pr-1.5">
             <button
               onClick={onBack}
-              className="lg:hidden p-1.5 rounded-lg hover:bg-[#1a1c2a] text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer shrink-0"
+              className="lg:hidden p-2 rounded-xl hover:bg-[#1a1c2a] text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer shrink-0"
               title="Kembali"
             >
               <ArrowLeft className="w-4 h-4" />
@@ -969,7 +1022,7 @@ export const PromptPage: React.FC<PromptPageProps> = ({
             {!isLeftSidebarOpen && (
               <button
                 onClick={() => setIsLeftSidebarOpen(true)}
-                className="p-1.5 rounded-lg hover:bg-[#1a1c2a] text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer shrink-0"
+                className="p-2 rounded-xl hover:bg-[#1a1c2a] text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer shrink-0"
                 title="Buka Sidebar"
               >
                 <PanelLeftOpen className="w-4 h-4" />
@@ -998,18 +1051,23 @@ export const PromptPage: React.FC<PromptPageProps> = ({
               )}
             </div>
 
-            <div className="flex sm:hidden items-center gap-1.5 truncate text-xs">
+            <div className="flex sm:hidden items-center gap-1.5 truncate text-xs min-w-0">
               <AGYAgentVisual state={getAgentVisualState()} size="sm" />
-              <span className="font-bold text-zinc-100 uppercase truncate">
-                {worker.id} • {activeTitle || 'Chat'}
-              </span>
+              <div className="min-w-0">
+                <div className="font-bold text-zinc-100 truncate leading-tight">
+                  {getWorkerDisplayName(worker)}
+                </div>
+                <div className="text-[10px] text-zinc-400 truncate leading-tight">
+                  {activeTitle || activeFolder || 'Chat'}
+                </div>
+              </div>
               {(isStreaming || tailConnected) && (
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
               )}
             </div>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0 text-zinc-400">
+          <div className="flex items-center gap-0.5 sm:gap-1 shrink-0 text-zinc-400">
             {fileChanges.length > 0 && (
               <button
                 onClick={() => {
@@ -1018,7 +1076,7 @@ export const PromptPage: React.FC<PromptPageProps> = ({
                   }
                   setIsRightSidebarOpen((prev) => !prev);
                 }}
-                className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                className={`flex items-center gap-1 px-2 py-1.5 rounded-xl text-[11px] font-medium transition-colors cursor-pointer ${
                   isRightSidebarOpen
                     ? 'bg-blue-600/20 text-blue-300 border border-blue-500/30'
                     : 'hover:bg-[#1a1c2a] text-zinc-300'
@@ -1026,7 +1084,8 @@ export const PromptPage: React.FC<PromptPageProps> = ({
                 title="Review Perubahan Berkas"
               >
                 <FileText className="w-3.5 h-3.5 text-blue-400" />
-                <span>Review ({fileChanges.length})</span>
+                <span className="hidden xs:inline sm:inline">Review</span>
+                <span>({fileChanges.length})</span>
               </button>
             )}
 
@@ -1037,29 +1096,31 @@ export const PromptPage: React.FC<PromptPageProps> = ({
                 }
                 setIsRightSidebarOpen((prev) => !prev);
               }}
-              className="p-1.5 rounded-lg hover:bg-[#1a1c2a] hover:text-zinc-200 transition-colors cursor-pointer"
+              className="p-2 rounded-xl hover:bg-[#1a1c2a] hover:text-zinc-200 transition-colors cursor-pointer"
               title="Buka Panel Editor Kanan"
             >
               <PanelRightOpen className="w-4 h-4" />
             </button>
 
-            <div className="relative">
+            <ThemeToggleButton className="p-2" />
+
+            <div className="relative" ref={moreMenuRef}>
               <button
                 onClick={() => setShowMoreMenu((prev) => !prev)}
-                className="p-1.5 rounded-lg hover:bg-[#1a1c2a] hover:text-zinc-200 transition-colors cursor-pointer"
+                className="p-2 rounded-xl hover:bg-[#1a1c2a] hover:text-zinc-200 transition-colors cursor-pointer"
                 title="Menu Aksi"
               >
                 <MoreVertical className="w-4 h-4" />
               </button>
 
               {showMoreMenu && (
-                <div className="absolute right-0 top-full mt-1 w-44 bg-[#141520] border border-[#27293a] rounded-xl shadow-2xl p-1 z-50 text-xs">
+                <div className="absolute right-0 top-full mt-1 w-44 bg-[#141520] border border-[#27293a] rounded-xl shadow-2xl p-1 z-50 text-xs agy-fade-up">
                   <button
                     onClick={() => {
                       handleNewConversation();
                       setShowMoreMenu(false);
                     }}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[#1d1f30] text-zinc-200 text-left cursor-pointer"
+                    className="w-full min-h-[38px] flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[#1d1f30] text-zinc-200 text-left cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Baru</span>
@@ -1069,7 +1130,7 @@ export const PromptPage: React.FC<PromptPageProps> = ({
                       if (conversationId) navigator.clipboard.writeText(conversationId);
                       setShowMoreMenu(false);
                     }}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[#1d1f30] text-zinc-200 text-left cursor-pointer"
+                    className="w-full min-h-[38px] flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[#1d1f30] text-zinc-200 text-left cursor-pointer"
                   >
                     <Copy className="w-3.5 h-3.5" />
                     <span>Salin</span>
@@ -1078,14 +1139,19 @@ export const PromptPage: React.FC<PromptPageProps> = ({
               )}
             </div>
 
-            <div className="pl-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => onOpenAccount?.(worker.id)}
+              className="pl-1 shrink-0 cursor-pointer"
+              title="Akun"
+            >
               <GoogleAvatar
                 picture={worker.authenticated ? worker.picture : undefined}
                 id={worker.id}
                 email={worker.authenticated ? worker.email : ''}
-                sizeClassName="w-6 h-6 rounded-full"
+                sizeClassName="w-7 h-7 rounded-full ring-1 ring-[#2a2d40]"
               />
-            </div>
+            </button>
           </div>
         </div>
 
@@ -1096,38 +1162,60 @@ export const PromptPage: React.FC<PromptPageProps> = ({
               <span className="text-xs text-amber-200 font-medium">Belum Login</span>
             </div>
             <button
-              onClick={() => onActivate?.(worker)}
-              className="btn-deep-primary px-3 py-1 text-xs font-semibold cursor-pointer"
+              onClick={() => (onOpenAccount ? onOpenAccount(worker.id) : onActivate?.(worker))}
+              className="btn-deep-primary px-3 py-1.5 text-xs font-semibold cursor-pointer"
             >
               Login
             </button>
           </div>
         )}
 
-        <div
-          ref={scrollContainerRef}
-          className="flex-1 overflow-y-auto space-y-4 px-3 sm:px-6 py-4 min-h-0 scrollbar-thin select-text"
-        >
-          {isLoadingMessages && (
-            <div className="flex items-center justify-center my-auto py-16 text-zinc-400 text-xs gap-2">
-              <Loader2 className="w-4 h-4 animate-spin text-blue-400" />
-              <span>Memuat...</span>
-            </div>
-          )}
+        <div className="relative flex-1 min-h-0 flex flex-col">
+          <div
+            ref={scrollContainerRef}
+            onScroll={handleChatScroll}
+            className="flex-1 overflow-y-auto space-y-4 px-3 sm:px-6 py-4 min-h-0 scrollbar-thin select-text"
+          >
+            {isLoadingMessages && (
+              <div className="flex items-center justify-center my-auto py-16 text-zinc-400 text-xs gap-2">
+                <Loader2 className="w-4 h-4 animate-spin text-blue-400" />
+                <span>Memuat...</span>
+              </div>
+            )}
 
-          {!isLoadingMessages && messages.length === 0 && !isStreaming && (
-            <div className="flex flex-col items-center justify-center my-auto py-20 text-center space-y-2 select-none">
-              <div className="w-10 h-10 rounded-xl bg-[#181924] border border-[#2b2e40] flex items-center justify-center text-blue-400">
-                <Bot className="w-5 h-5 stroke-[1.8]" />
+            {!isLoadingMessages && messages.length === 0 && !isStreaming && (
+              <div className="flex flex-col items-center justify-center my-auto py-12 sm:py-16 text-center space-y-4 select-none agy-fade-up">
+                <AGYAgentVisual state={getAgentVisualState()} size="xl" showStatus />
+                <div className="space-y-1">
+                  <h3 className="text-sm font-bold text-zinc-100 font-mono">
+                    {getWorkerDisplayName(worker)}
+                  </h3>
+                  <p className="text-[11px] text-zinc-400 font-mono">
+                    {worker.daemonActive ? 'Online' : 'Siap'}
+                    {activeFolder ? ` • ${activeFolder}` : ''}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2 max-w-sm px-2">
+                  {[
+                    { label: '/status', val: '/status' },
+                    { label: 'Cek proyek', val: 'Cek status proyek dan file terbaru' },
+                    { label: '/usage', val: '/usage' }
+                  ].map((chip) => (
+                    <button
+                      key={chip.label}
+                      type="button"
+                      onClick={() => {
+                        setPromptText(chip.val);
+                        textareaRef.current?.focus();
+                      }}
+                      className="min-h-[36px] px-3 py-1.5 rounded-full bg-[#151722] hover:bg-[#1e2132] border border-[#272a3c] text-[11px] font-mono text-zinc-300 transition-all active:scale-95 cursor-pointer"
+                    >
+                      {chip.label}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <div>
-                <h3 className="text-xs font-bold text-zinc-200 font-mono">
-                  {getWorkerDisplayName(worker)}
-                </h3>
-                <span className="text-[10px] text-zinc-500 font-mono">Siap</span>
-              </div>
-            </div>
-          )}
+            )}
 
             {messages.map((m) => {
               const mSteps = m.steps || [];
@@ -1135,14 +1223,19 @@ export const PromptPage: React.FC<PromptPageProps> = ({
               return (
                 <div
                   key={m.id}
-                  className={`flex flex-col ${m.sender === 'user' ? 'items-end' : 'items-start'}`}
+                  className={`flex flex-col agy-fade-up ${m.sender === 'user' ? 'items-end' : 'items-start'}`}
                 >
                   {m.sender === 'user' ? (
-                    <div className="max-w-[85%] md:max-w-[70%] p-3.5 rounded-2xl bg-[#1d1f2b] border border-[#2b2e40] text-zinc-100 text-xs leading-relaxed shadow-lg break-words">
+                    <div className="chat-bubble-user max-w-[88%] md:max-w-[72%] px-3.5 py-2.5 rounded-2xl rounded-br-md text-[13px] sm:text-xs leading-relaxed shadow-md break-words">
                       <div className="whitespace-pre-wrap">{m.content}</div>
+                      {m.timestamp && (
+                        <div className="mt-1 text-[10px] opacity-60 text-right font-mono">
+                          {m.timestamp}
+                        </div>
+                      )}
                     </div>
                   ) : (
-                    <div className="w-full space-y-2 max-w-[95%] lg:max-w-[90%] overflow-hidden">
+                    <div className="w-full space-y-2 max-w-[96%] lg:max-w-[90%] overflow-hidden">
                       {(mSteps.length > 0 || m.thinking || m.duration || m.tokensLabel) && (
                         <ActivityTimeline
                           duration={m.duration || '1s'}
@@ -1153,7 +1246,7 @@ export const PromptPage: React.FC<PromptPageProps> = ({
                       )}
 
                       {m.content && (
-                        <div className="card p-4 text-xs leading-relaxed text-zinc-200 shadow-xl rounded-2xl border-[#232535] bg-[#14151f] w-full overflow-hidden">
+                        <div className="card p-3.5 sm:p-4 text-[13px] sm:text-xs leading-relaxed text-zinc-200 shadow-lg rounded-2xl rounded-tl-md border-[#232535] bg-[#14151f] w-full overflow-hidden">
                           <div className="max-w-full overflow-x-auto">
                             <MarkdownMessageView content={m.content} />
                           </div>
@@ -1176,27 +1269,33 @@ export const PromptPage: React.FC<PromptPageProps> = ({
                             />
                           ) : null}
 
-                          <div className="mt-3 pt-2 border-t border-[#1e202e] flex items-center justify-between text-zinc-500 text-[11px]">
-                            <span>{m.timestamp}</span>
+                          <div className="mt-2.5 pt-2 border-t border-[#1e202e] flex items-center justify-between text-zinc-500 text-[11px] font-mono">
                             <div className="flex items-center gap-2">
-                              <button
-                                onClick={() => handleCopyMessage(m.id, m.content)}
-                                className="p-1 rounded-md hover:text-zinc-300 transition-colors cursor-pointer"
-                                title="Salin"
-                              >
-                                {copiedId === m.id ? (
-                                  <Check className="w-3.5 h-3.5 text-emerald-400" />
-                                ) : (
-                                  <Copy className="w-3.5 h-3.5" />
-                                )}
-                              </button>
-                              <button className="p-1 rounded-md hover:text-zinc-300 transition-colors cursor-pointer">
-                                <ThumbsUp className="w-3.5 h-3.5" />
-                              </button>
-                              <button className="p-1 rounded-md hover:text-zinc-300 transition-colors cursor-pointer">
-                                <ThumbsDown className="w-3.5 h-3.5" />
-                              </button>
+                              <span>{m.timestamp}</span>
+                              {m.duration && (
+                                <span className="px-1.5 py-0.5 rounded bg-[#181a26] border border-[#242738] text-[10px]">
+                                  {m.duration}
+                                </span>
+                              )}
                             </div>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyMessage(m.id, m.content)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-[#1b1d2b] hover:text-zinc-200 transition-colors cursor-pointer"
+                              title="Salin"
+                            >
+                              {copiedId === m.id ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                  <span className="text-[10px] text-emerald-400">Tersalin</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-3.5 h-3.5" />
+                                  <span className="text-[10px]">Salin</span>
+                                </>
+                              )}
+                            </button>
                           </div>
                         </div>
                       )}
@@ -1207,7 +1306,7 @@ export const PromptPage: React.FC<PromptPageProps> = ({
             })}
 
             {isStreaming && (
-              <div className="space-y-2 max-w-[95%] lg:max-w-[90%] w-full overflow-hidden">
+              <div className="space-y-2 max-w-[96%] lg:max-w-[90%] w-full overflow-hidden agy-fade-up">
                 <ActivityTimeline
                   duration={`${elapsedSeconds}s`}
                   thinking={streamingThinking || undefined}
@@ -1216,18 +1315,39 @@ export const PromptPage: React.FC<PromptPageProps> = ({
                   isLive={true}
                 />
 
-                {streamingDelta && (
-                  <div className="card p-4 text-xs leading-relaxed text-zinc-100 shadow-xl rounded-2xl border-[#232535] bg-[#14151f] w-full overflow-hidden">
+                {streamingDelta ? (
+                  <div className="card p-3.5 sm:p-4 text-[13px] sm:text-xs leading-relaxed text-zinc-100 shadow-xl rounded-2xl border-blue-500/30 bg-[#14151f] w-full overflow-hidden">
                     <div className="max-w-full overflow-x-auto">
                       <MarkdownMessageView content={streamingDelta} />
                     </div>
+                    <div className="mt-2 flex items-center gap-1.5 text-[10px] font-mono text-blue-400">
+                      <span className="w-1.5 h-3.5 rounded-sm bg-blue-400 animate-pulse" />
+                      <span>Menulis...</span>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="inline-flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl bg-[#14151f] border border-[#242838] text-xs font-mono text-zinc-400">
+                    <AGYAgentVisual state={getAgentVisualState()} size="sm" />
+                    <span>Memproses ({elapsedSeconds}s)</span>
                   </div>
                 )}
               </div>
             )}
           </div>
 
-        <div className="shrink-0 p-3 sm:px-6 bg-[#0c0d12] border-t border-[#1a1b24] relative z-20">
+          {showScrollBtn && (
+            <button
+              type="button"
+              onClick={scrollToBottom}
+              className="absolute bottom-3 right-3 sm:right-6 z-20 w-9 h-9 rounded-full btn-deep-primary shadow-xl flex items-center justify-center agy-fade-up cursor-pointer"
+              title="Ke Bawah"
+            >
+              <ArrowDown className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        <div className="shrink-0 px-2.5 pt-2 sm:px-6 bg-[#0c0d12]/95 backdrop-blur-md border-t border-[#1a1b24] relative z-20 safe-bottom">
           {showSlashMenu && (
             <SlashCommandsMenu
               workerId={worker.id}
@@ -1252,8 +1372,9 @@ export const PromptPage: React.FC<PromptPageProps> = ({
             </div>
           )}
 
-          <div className="rounded-2xl bg-[#141520] border border-[#262838] shadow-2xl p-2.5 flex flex-col gap-2 relative">
+          <div className="rounded-2xl bg-[#141520] border border-[#262838] shadow-2xl p-2 sm:p-2.5 flex flex-col gap-1.5 relative">
             <textarea
+              ref={textareaRef}
               value={promptText}
               onChange={(e) => handlePromptInputChange(e.target.value)}
               onKeyDown={(e) => {
@@ -1263,17 +1384,17 @@ export const PromptPage: React.FC<PromptPageProps> = ({
                 }
               }}
               placeholder="Perintah..."
-              rows={2}
+              rows={1}
               disabled={isStreaming}
-              className="w-full bg-transparent px-2 pt-1 text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none resize-none"
+              className="w-full min-h-[40px] max-h-36 bg-transparent px-2 pt-1 text-sm sm:text-[13px] leading-relaxed text-zinc-100 placeholder:text-zinc-500 focus:outline-none resize-none overflow-y-auto"
             />
 
-            <div className="flex items-center justify-between pt-1 border-t border-[#1e202f]">
-              <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 pr-1">
+            <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-1.5 pt-1.5 border-t border-[#1e202f]">
+              <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 min-w-0">
                 <button
                   type="button"
                   onClick={() => setIsAddContextOpen(true)}
-                  className="p-1 sm:p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-[#1e202e] transition-colors cursor-pointer shrink-0"
+                  className="w-8 h-8 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-[#1e202e] transition-colors cursor-pointer shrink-0"
                   title="Add Context"
                 >
                   <Plus className="w-4 h-4 stroke-[2.2]" />
@@ -1285,7 +1406,7 @@ export const PromptPage: React.FC<PromptPageProps> = ({
                     setPaletteSearchOpen(true);
                     setShowSlashMenu((prev) => !prev);
                   }}
-                  className={`p-1 sm:p-1.5 rounded-full border transition-colors cursor-pointer shrink-0 ${
+                  className={`w-8 h-8 rounded-full flex items-center justify-center border transition-colors cursor-pointer shrink-0 ${
                     showSlashMenu
                       ? 'bg-blue-600/25 text-blue-300 border-blue-500/50'
                       : 'text-zinc-400 border-transparent hover:text-white hover:bg-[#1e202e]'
@@ -1298,7 +1419,7 @@ export const PromptPage: React.FC<PromptPageProps> = ({
                 <button
                   type="button"
                   onClick={() => setExecAutoExecute((v) => !v)}
-                  className={`flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-mono font-bold border transition-colors cursor-pointer shrink-0 ${
+                  className={`flex items-center gap-1 h-8 px-2.5 rounded-full text-[10px] font-mono font-bold border transition-colors cursor-pointer shrink-0 ${
                     execAutoExecute
                       ? 'bg-emerald-950/60 text-emerald-300 border-emerald-600/50'
                       : 'bg-amber-950/40 text-amber-300 border-amber-700/50'
@@ -1313,10 +1434,9 @@ export const PromptPage: React.FC<PromptPageProps> = ({
                   <button
                     type="button"
                     onClick={() => setIsModelSheetOpen((prev) => !prev)}
-                    onMouseEnter={() => setIsModelSheetOpen(true)}
-                    className="flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-full bg-[#1b1c28] hover:bg-[#232535] text-zinc-300 text-[11px] font-medium border border-[#2c2f40] transition-colors cursor-pointer"
+                    className="flex items-center gap-1 h-8 px-2.5 rounded-full bg-[#1b1c28] hover:bg-[#232535] text-zinc-300 text-[11px] font-medium border border-[#2c2f40] transition-colors cursor-pointer"
                   >
-                    <span className="truncate max-w-[95px] sm:max-w-none">{activeModelObj.name}</span>
+                    <span className="truncate max-w-[92px] sm:max-w-none">{activeModelObj.name}</span>
                     <span className="text-[10px] text-zinc-400 hidden sm:inline">{activeModelObj.badge}</span>
                     {isModelSheetOpen ? (
                       <ChevronUp className="w-3 h-3 text-zinc-400 ml-0.5 shrink-0" />
@@ -1335,11 +1455,11 @@ export const PromptPage: React.FC<PromptPageProps> = ({
                   />
                 </div>
 
-                <div className="relative shrink-0">
+                <div className="relative shrink-0" ref={optionsRef}>
                   <button
                     type="button"
                     onClick={() => setIsOptionsOpen((prev) => !prev)}
-                    className={`flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-mono border transition-colors cursor-pointer ${
+                    className={`flex items-center gap-1 h-8 px-2.5 rounded-full text-[11px] font-mono border transition-colors cursor-pointer ${
                       execMode !== 'auto' || execEffort !== 'high' || execAgent || execSandbox || execRemoteAgent || execRemoteControl || execDisableSlash
                         ? 'bg-blue-600/20 text-blue-300 border-blue-500/50'
                         : 'bg-[#1b1c28] text-zinc-400 hover:text-zinc-200 border-[#2c2f40]'
@@ -1351,7 +1471,7 @@ export const PromptPage: React.FC<PromptPageProps> = ({
                   </button>
 
                   {isOptionsOpen && (
-                    <div className="absolute bottom-full mb-2 left-0 sm:left-auto sm:right-0 z-50 w-64 max-w-[calc(100vw-2rem)] bg-[#151620] border border-[#272938] rounded-2xl p-3 shadow-2xl space-y-2.5 text-xs font-mono">
+                    <div className="fixed sm:absolute bottom-20 sm:bottom-full sm:mb-2 left-3 right-3 sm:left-auto sm:right-0 z-50 sm:w-64 bg-[#151620] border border-[#272938] rounded-2xl p-3 shadow-2xl space-y-2.5 text-xs font-mono agy-fade-up">
                       <div className="flex items-center justify-between">
                         <span className="text-[11px] font-bold text-zinc-300">Opsi AGY</span>
                         <button
@@ -1448,12 +1568,14 @@ export const PromptPage: React.FC<PromptPageProps> = ({
                     </div>
                   )}
                 </div>
+              </div>
 
+              <div className="flex items-center gap-1 shrink-0 ml-auto">
                 <button
                   type="button"
                   onClick={handleEnhancePrompt}
                   disabled={!promptText.trim() || isEnhancing}
-                  className={`p-1.5 rounded-full border transition-all ${
+                  className={`w-8 h-8 rounded-full border flex items-center justify-center transition-all ${
                     isEnhancing
                       ? 'bg-purple-950/60 text-purple-300 border-purple-600/50 animate-pulse'
                       : promptText.trim()
@@ -1472,7 +1594,7 @@ export const PromptPage: React.FC<PromptPageProps> = ({
                 <button
                   type="button"
                   onClick={toggleVoiceInput}
-                  className={`p-1.5 rounded-full transition-all cursor-pointer ${
+                  className={`w-8 h-8 rounded-full flex items-center justify-center transition-all cursor-pointer ${
                     isListening
                       ? 'bg-rose-600 text-white animate-pulse ring-2 ring-rose-400 shadow-md'
                       : 'text-zinc-400 hover:text-zinc-200 hover:bg-[#1e202e]'
@@ -1481,26 +1603,28 @@ export const PromptPage: React.FC<PromptPageProps> = ({
                 >
                   <Mic className="w-4 h-4 stroke-[2]" />
                 </button>
-              </div>
 
-              {isStreaming ? (
-                <button
-                  onClick={handleStop}
-                  className="w-8 h-8 rounded-full bg-rose-600 hover:bg-rose-500 flex items-center justify-center text-white shadow-lg transition-transform active:scale-95 cursor-pointer"
-                  title="Stop"
-                >
-                  <Square className="w-3.5 h-3.5 fill-current" />
-                </button>
-              ) : (
-                <button
-                  onClick={handleSend}
-                  disabled={!promptText.trim()}
-                  className="w-8 h-8 rounded-full bg-blue-600 hover:bg-blue-500 disabled:bg-zinc-800 disabled:text-zinc-600 flex items-center justify-center text-white shadow-lg transition-transform active:scale-95 cursor-pointer disabled:cursor-not-allowed"
-                  title="Kirim"
-                >
-                  <ArrowUp className="w-4 h-4 stroke-[2.5]" />
-                </button>
-              )}
+                {isStreaming ? (
+                  <button
+                    type="button"
+                    onClick={handleStop}
+                    className="w-9 h-9 rounded-full bg-rose-600 hover:bg-rose-500 flex items-center justify-center text-white shadow-lg transition-transform active:scale-95 cursor-pointer"
+                    title="Stop"
+                  >
+                    <Square className="w-3.5 h-3.5 fill-current" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleSend}
+                    disabled={!promptText.trim()}
+                    className="w-9 h-9 rounded-full bg-blue-600 hover:bg-blue-500 disabled:bg-zinc-800 disabled:text-zinc-600 flex items-center justify-center text-white shadow-lg transition-transform active:scale-95 cursor-pointer disabled:cursor-not-allowed"
+                    title="Kirim"
+                  >
+                    <ArrowUp className="w-4 h-4 stroke-[2.5]" />
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>

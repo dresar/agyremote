@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 
 export type AGYAgentState =
   | 'idle'
@@ -21,23 +21,23 @@ export interface AGYAgentVisualProps {
 }
 
 const sizeConfig: Record<string, { size: number; radius: number; svgSize: number; dotSize: number }> = {
-  sm: { size: 36, radius: 12, svgSize: 26, dotSize: 7 },
-  md: { size: 50, radius: 16, svgSize: 36, dotSize: 9 },
-  lg: { size: 58, radius: 19, svgSize: 42, dotSize: 10 },
-  xl: { size: 72, radius: 24, svgSize: 52, dotSize: 12 }
+  sm: { size: 34, radius: 11, svgSize: 24, dotSize: 7 },
+  md: { size: 48, radius: 15, svgSize: 34, dotSize: 9 },
+  lg: { size: 58, radius: 18, svgSize: 42, dotSize: 10 },
+  xl: { size: 72, radius: 22, svgSize: 52, dotSize: 12 }
 };
 
-const stateLabels: Record<string, { label: string; textClass: string }> = {
-  idle: { label: 'Online', textClass: 'text-blue-400' },
-  online: { label: 'Online', textClass: 'text-blue-400' },
-  thinking: { label: 'Thinking', textClass: 'text-indigo-300' },
-  working: { label: 'Working', textClass: 'text-cyan-300' },
-  tool_executing: { label: 'Executing', textClass: 'text-amber-300' },
-  waiting: { label: 'Waiting', textClass: 'text-amber-400' },
-  completed: { label: 'Completed', textClass: 'text-emerald-400' },
-  failed: { label: 'Failed', textClass: 'text-rose-400' },
-  stopped: { label: 'Stopped', textClass: 'text-zinc-400' },
-  offline: { label: 'Offline', textClass: 'text-zinc-500' }
+const stateThemes: Record<string, { label: string; textClass: string; c1: string; c2: string; dot: string }> = {
+  idle: { label: 'Online', textClass: 'text-blue-400', c1: '#38bdf8', c2: '#3b82f6', dot: '#00d6a0' },
+  online: { label: 'Online', textClass: 'text-blue-400', c1: '#38bdf8', c2: '#3b82f6', dot: '#00d6a0' },
+  thinking: { label: 'Thinking', textClass: 'text-indigo-300', c1: '#818cf8', c2: '#c084fc', dot: '#818cf8' },
+  working: { label: 'Working', textClass: 'text-cyan-300', c1: '#22d3ee', c2: '#3b82f6', dot: '#00d6a0' },
+  tool_executing: { label: 'Executing', textClass: 'text-amber-300', c1: '#fbbf24', c2: '#f97316', dot: '#fbbf24' },
+  waiting: { label: 'Waiting', textClass: 'text-amber-400', c1: '#fbbf24', c2: '#f59e0b', dot: '#fbbf24' },
+  completed: { label: 'Completed', textClass: 'text-emerald-400', c1: '#34d399', c2: '#10b981', dot: '#10b981' },
+  failed: { label: 'Failed', textClass: 'text-rose-400', c1: '#fb7185', c2: '#ef4444', dot: '#ef4444' },
+  stopped: { label: 'Stopped', textClass: 'text-zinc-400', c1: '#94a3b8', c2: '#64748b', dot: '#788196' },
+  offline: { label: 'Offline', textClass: 'text-zinc-500', c1: '#94a3b8', c2: '#64748b', dot: '#788196' }
 };
 
 export const AGYAgentVisual: React.FC<AGYAgentVisualProps> = ({
@@ -47,100 +47,47 @@ export const AGYAgentVisual: React.FC<AGYAgentVisualProps> = ({
   showStatus = false,
   className = ''
 }) => {
+  const uid = useId().replace(/:/g, '');
   const normState = String(state).toLowerCase();
   const cfg = sizeConfig[size] || sizeConfig.md;
-  const labelInfo = stateLabels[normState] || stateLabels.idle;
+  const theme = stateThemes[normState] || stateThemes.idle;
 
   const isOffline = normState === 'offline' || normState === 'stopped';
   const isWorking = normState === 'working' || normState === 'tool_executing' || normState === 'thinking';
 
   return (
     <div className={`inline-flex items-center gap-2 ${className}`}>
-      <style>{`
-        @keyframes waveFlow {
-          to {
-            stroke-dashoffset: -28;
-          }
-        }
-        @keyframes rotate {
-          to {
-            transform: rotate(360deg);
-          }
-        }
-        @keyframes halo {
-          0% {
-            transform: scale(0.92);
-            opacity: 0.7;
-          }
-          100% {
-            transform: scale(1.28);
-            opacity: 0;
-          }
-        }
-        @keyframes dotPulse {
-          0% {
-            box-shadow: 0 0 0 0 rgba(0, 214, 160, 0.48);
-          }
-          70% {
-            box-shadow: 0 0 0 7px rgba(0, 214, 160, 0);
-          }
-          100% {
-            box-shadow: 0 0 0 0 rgba(0, 214, 160, 0);
-          }
-        }
-        @keyframes breathe {
-          0%, 100% {
-            transform: scale(0.98);
-            opacity: 0.25;
-          }
-          50% {
-            transform: scale(1.09);
-            opacity: 0.65;
-          }
-        }
-        @media (prefers-reduced-motion: reduce) {
-          .agy-core-ring,
-          .agy-wave-path,
-          .agy-halo,
-          .agy-live-dot {
-            animation: none !important;
-          }
-        }
-      `}</style>
-
       <div
-        className="relative flex items-center justify-center shrink-0"
+        className="relative flex items-center justify-center shrink-0 transition-all duration-300"
         style={{
           width: `${cfg.size}px`,
           height: `${cfg.size}px`,
           borderRadius: `${cfg.radius}px`,
-          border: isOffline ? '1px solid rgba(120, 129, 150, 0.48)' : '1px solid rgba(57, 136, 255, 0.48)',
-          background: isOffline
-            ? 'linear-gradient(145deg, rgba(120, 129, 150, 0.15), rgba(19, 28, 54, 0.8))'
-            : 'linear-gradient(145deg, rgba(29, 83, 166, 0.3), rgba(19, 28, 54, 0.8))',
-          boxShadow: isOffline ? 'none' : '0 4px 16px rgba(10, 25, 55, 0.4)'
+          border: isOffline ? '1px solid rgba(120, 129, 150, 0.38)' : `1px solid var(--agy-box-border)`,
+          background: isOffline ? 'var(--agy-box-offline)' : 'var(--agy-box-bg)',
+          boxShadow: isOffline ? 'none' : 'var(--agy-box-shadow)'
         }}
       >
         {!isOffline && (
           <>
             <span
-              className="agy-halo pointer-events-none absolute inset-0"
+              className="pointer-events-none absolute inset-0"
               style={{
                 borderRadius: `${cfg.radius}px`,
-                border: '1px solid rgba(57, 136, 255, 0.28)',
+                border: `1px solid ${theme.c1}44`,
                 animation: isWorking
-                  ? 'halo 2.8s linear infinite'
-                  : 'breathe 2.8s ease-in-out infinite'
+                  ? 'halo 2.4s linear infinite'
+                  : 'breathe 3s ease-in-out infinite'
               }}
             />
             <span
-              className="agy-halo pointer-events-none absolute inset-0"
+              className="pointer-events-none absolute inset-0"
               style={{
                 borderRadius: `${cfg.radius}px`,
-                border: '1px solid rgba(57, 136, 255, 0.28)',
+                border: `1px solid ${theme.c2}38`,
                 animation: isWorking
-                  ? 'halo 2.8s linear 1.4s infinite'
-                  : 'breathe 2.8s ease-in-out 1.4s infinite',
+                  ? 'halo 2.4s linear 1.2s infinite'
+                  : 'breathe 3s ease-in-out 1.5s infinite',
                 opacity: isWorking ? 0 : undefined
               }}
             />
@@ -154,43 +101,87 @@ export const AGYAgentVisual: React.FC<AGYAgentVisualProps> = ({
           fill="none"
           className="relative z-[1] overflow-visible"
         >
+          <defs>
+            <linearGradient id={`grad_${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor={theme.c1} />
+              <stop offset="100%" stopColor={theme.c2} />
+            </linearGradient>
+          </defs>
+
           <circle
-            className="agy-core-ring"
             cx="20"
             cy="20"
-            r="15"
-            stroke={isOffline ? '#788196' : 'rgba(57, 136, 255, 0.65)'}
+            r="16.2"
+            stroke={isOffline ? '#788196' : `url(#grad_${uid})`}
+            strokeOpacity={isOffline ? 0.35 : 0.72}
             strokeWidth="1.5"
-            strokeDasharray={isOffline ? 'none' : '2 5'}
+            strokeLinecap="round"
+            strokeDasharray={isOffline ? 'none' : isWorking ? '18 7 5 7' : '12 8'}
             style={{
               transformOrigin: '20px 20px',
-              animation: isOffline ? 'none' : 'rotate 8s linear infinite'
+              animation: isOffline ? 'none' : `rotate ${isWorking ? '3.2s' : '10s'} linear infinite`
             }}
           />
+
+          {!isOffline && (
+            <circle
+              cx="20"
+              cy="20"
+              r="12.2"
+              stroke={theme.c2}
+              strokeOpacity="0.32"
+              strokeWidth="1"
+              strokeDasharray="3 5"
+              style={{
+                transformOrigin: '20px 20px',
+                animation: `rotateReverse ${isWorking ? '5s' : '14s'} linear infinite`
+              }}
+            />
+          )}
+
           <path
-            className="agy-wave-path"
-            d="M4 21h6l4-11 7 21 5-14 3 4h7"
-            stroke={isOffline ? '#788196' : '#3988ff'}
-            strokeWidth="2.6"
+            d="M4 21h6l3.8-10.5L20.4 31l4.8-13.5 3 3.5H36"
+            stroke={isOffline ? '#788196' : `url(#grad_${uid})`}
+            strokeWidth="2.4"
             strokeLinecap="round"
             strokeLinejoin="round"
             strokeDasharray={isWorking ? '9 5' : 'none'}
             style={{
-              animation: isWorking ? 'waveFlow 1.2s linear infinite' : 'none'
+              animation: isWorking ? 'waveFlow 1.1s linear infinite' : 'none',
+              filter: isOffline ? 'none' : `drop-shadow(0 0 4px ${theme.c1}66)`
             }}
           />
+
+          {!isOffline && (
+            <circle
+              cx="20.4"
+              cy="31"
+              r="1.9"
+              fill={theme.c1}
+              style={{ opacity: isWorking ? 0.95 : 0.6 }}
+            >
+              {isWorking && (
+                <animate
+                  attributeName="r"
+                  values="1.5;2.8;1.5"
+                  dur="1.2s"
+                  repeatCount="indefinite"
+                />
+              )}
+            </circle>
+          )}
         </svg>
 
         {showStatus && (
           <span
-            className="agy-live-dot absolute rounded-full"
+            className="absolute rounded-full"
             style={{
               width: `${cfg.dotSize}px`,
               height: `${cfg.dotSize}px`,
               right: `-${Math.round(cfg.dotSize / 4)}px`,
               bottom: `-${Math.round(cfg.dotSize / 4)}px`,
-              backgroundColor: isOffline ? '#788196' : '#00d6a0',
-              border: '1.5px solid #0c0d0e',
+              backgroundColor: theme.dot,
+              border: '1.5px solid var(--bg-primary)',
               animation: isOffline ? 'none' : 'dotPulse 1.8s infinite',
               zIndex: 10
             }}
@@ -199,8 +190,8 @@ export const AGYAgentVisual: React.FC<AGYAgentVisualProps> = ({
       </div>
 
       {showLabel && (
-        <span className={`font-mono text-xs font-semibold ${labelInfo.textClass}`}>
-          {labelInfo.label}
+        <span className={`font-mono text-xs font-semibold ${theme.textClass}`}>
+          {theme.label}
         </span>
       )}
     </div>

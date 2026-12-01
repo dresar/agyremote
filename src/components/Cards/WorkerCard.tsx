@@ -4,7 +4,6 @@ import {
   MoreVertical,
   Sparkles,
   LogIn,
-  Activity,
   Power
 } from 'lucide-react';
 import type { WorkerProfile } from '../../types/telemetry.ts';
@@ -71,7 +70,7 @@ export const WorkerCard: React.FC<WorkerCardProps> = ({
   return (
     <div
       onClick={() => onSelect(worker)}
-      className="card rounded-2xl p-3 flex items-center justify-between gap-2.5 border-[#252736] bg-gradient-to-b from-[#181924] to-[#12131b] hover:border-[#3b4059] shadow-lg transition-all cursor-pointer select-none min-w-0"
+      className="card rounded-2xl p-3 flex items-center justify-between gap-2.5 border-[#252736] bg-gradient-to-b from-[#181924] to-[#12131b] hover:border-[#3b4059] shadow-lg transition-all active:scale-[0.99] cursor-pointer select-none min-w-0"
     >
       <div className="flex items-center gap-3 min-w-0 flex-1">
         <div className="relative shrink-0">
@@ -102,7 +101,11 @@ export const WorkerCard: React.FC<WorkerCardProps> = ({
             </h4>
             {isRunning ? (
               <span className="text-[10px] font-mono text-emerald-400 flex items-center gap-1 shrink-0">
-                <Activity className="w-3 h-3 animate-spin" />
+                <svg width="12" height="12" viewBox="0 0 12 12" className="shrink-0" fill="currentColor">
+                  <rect x="1" y="4" width="2" height="7" rx="1" style={{ transformOrigin: '2px 11px', animation: 'agyBarPulse 0.9s ease-in-out infinite' }} />
+                  <rect x="5" y="1" width="2" height="10" rx="1" style={{ transformOrigin: '6px 11px', animation: 'agyBarPulse 0.9s ease-in-out 0.2s infinite' }} />
+                  <rect x="9" y="3" width="2" height="8" rx="1" style={{ transformOrigin: '10px 11px', animation: 'agyBarPulse 0.9s ease-in-out 0.4s infinite' }} />
+                </svg>
                 <span>Aktif</span>
               </span>
             ) : isDaemonActive ? (

@@ -9,6 +9,7 @@ Dashboard kendali jarak jauh Antigravity, Android WebView APK, dan manajemen kla
   - `src/components/Cards/WorkerCard.tsx`: Kartu worker kompak (`Workspace`, `Config`, `Clone`, `Power`, `Usage`, `Akun`, `Hapus`).
   - `src/components/Sheets/WorkerCreateCloneModal.tsx`: BottomSheet pembuat worker baru (`agy16+`) dan kloning profil worker.
 - `src/components/Sheets/WorkerRenameModal.tsx`: BottomSheet ubah nama worker (`PATCH /api/workers/{id}/config`).
+- `src/components/Common/ThemeToggle.tsx` & `AGYAgentVisual.tsx`: Tema gelap/terang (`agyremote_theme`) dan emblem SVG animasi adaptif.
   - `src/components/Pages/WorkerWorkspacePage.tsx`: Halaman worker dengan sub-tab `Chat`, `Config`, `MCP`, `Plugin`, `Rules`.
   - `src/components/Pages/WorkerControlPanel.tsx`: Panel kontrol penuh AGY per worker (`config.json`, `mcp`, `plugin`, `GEMINI.md`, kill task).
   - `src/components/Pages/PromptPage.tsx`: Chat & eksekusi prompt dengan model dinamis (`gemini-4-hydrogen-*`), `Mode`, `Effort`, `Agent`, `Sandbox`, dan `Remote` flags.

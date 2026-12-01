@@ -251,7 +251,7 @@ export const ModelUsagePopover: React.FC<ModelUsagePopoverProps> = ({
   return (
     <div
       ref={containerRef}
-      className="absolute bottom-full mb-2 left-0 z-50 flex flex-col sm:flex-row items-start gap-2 max-w-[calc(100vw-2rem)] select-none animate-in fade-in duration-150"
+      className="fixed sm:absolute bottom-24 sm:bottom-full sm:mb-2 left-3 right-3 sm:left-0 sm:right-auto z-50 flex flex-col sm:flex-row items-stretch sm:items-start gap-2 max-h-[70dvh] overflow-y-auto sm:overflow-visible select-none agy-fade-up"
     >
       <div className="w-64 max-w-full bg-[#151620] border border-[#272938] rounded-2xl p-2 shadow-2xl shadow-black/80 flex flex-col shrink-0">
         <div className="flex items-center justify-between px-2.5 py-1">

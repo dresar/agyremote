@@ -67,7 +67,7 @@ export const ActivityTimeline: React.FC<ActivityTimelineProps> = ({
 
   return (
     <div className="w-full text-zinc-300 font-mono text-xs select-none mb-3">
-      <div className="flex items-center justify-between gap-2 py-1 px-1">
+      <div className="flex flex-wrap items-center justify-between gap-1.5 py-1 px-1">
         <button
           type="button"
           onClick={() => setIsExpanded((prev) => !prev)}

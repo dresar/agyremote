@@ -12,6 +12,7 @@ import {
 import type { WorkerProfile } from '../../types/telemetry.ts';
 import { PromptEnhancerSettings } from '../Settings/PromptEnhancerSettings.tsx';
 import { RemoteServerControl } from '../Common/RemoteServerControl.tsx';
+import { useAppTheme } from '../Common/ThemeToggle.tsx';
 import {
   Key,
   Globe,
@@ -28,7 +29,9 @@ import {
   Layers,
   Shield,
   LogOut,
-  Smartphone
+  Smartphone,
+  Sun,
+  Moon
 } from 'lucide-react';
 
 interface SettingsTabProps {
@@ -65,6 +68,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   const [selectedControlWorker, setSelectedControlWorker] = useState<string>(() => {
     return workers.length > 0 ? workers[0].id : 'agy01';
   });
+  const [theme, setTheme] = useAppTheme();
 
   useEffect(() => {
     fetchAntigravityVersion()
@@ -176,6 +180,46 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="card p-3 space-y-2.5 border-[#242636] bg-[#141520] rounded-2xl shadow-xl md:col-span-2">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <div className="w-7 h-7 rounded-lg bg-blue-600/20 text-blue-400 border border-blue-500/30 flex items-center justify-center">
+                {theme === 'light' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              </div>
+              <div>
+                <h3 className="text-xs font-bold text-zinc-100 font-mono">Tema</h3>
+                <p className="text-[10px] font-mono text-zinc-500">Tampilan gelap atau terang</p>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#0a0b10] border border-[#222432]">
+              <button
+                type="button"
+                onClick={() => setTheme('dark')}
+                className={`min-h-[36px] px-3 rounded-lg text-xs font-mono font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
+                  theme === 'dark'
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <Moon className="w-3.5 h-3.5" />
+                <span>Gelap</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTheme('light')}
+                className={`min-h-[36px] px-3 rounded-lg text-xs font-mono font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
+                  theme === 'light'
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <Sun className="w-3.5 h-3.5" />
+                <span>Terang</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
         <div className="md:col-span-2">
           <PromptEnhancerSettings />
         </div>

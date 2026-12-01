@@ -215,18 +215,28 @@ export const PromptPage: React.FC<PromptPageProps> = ({
   };
 
   useEffect(() => {
+    let cancelled = false;
     if (propModels && propModels.length > 0) {
       setLiveModels(propModels);
-    } else {
-      fetchModels().then((list) => {
-        if (list.length > 0) setLiveModels(list);
-      }).catch(() => {});
     }
+    fetchModels(false, worker.id)
+      .then((list) => {
+        if (cancelled || list.length === 0) return;
+        setLiveModels(list);
+        setSelectedModel((prev) => (list.some((m) => m.id === prev) ? prev : list[0].id));
+      })
+      .catch(() => {});
     if (propAgents && propAgents.length > 0) {
       setLiveAgents(propAgents);
-    } else {
-      fetchAgents(worker.id).then((list) => setLiveAgents(list)).catch(() => {});
     }
+    fetchAgents(worker.id)
+      .then((list) => {
+        if (!cancelled && list.length > 0) setLiveAgents(list);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [worker.id, propModels, propAgents]);
 
   useEffect(() => {

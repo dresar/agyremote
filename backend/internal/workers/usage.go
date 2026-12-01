@@ -22,8 +22,10 @@ import (
 type GeminiQuota struct {
 	WeeklyPercentLeft   *int   `json:"weeklyPercentLeft"`
 	WeeklyReset         string `json:"weeklyReset"`
+	WeeklyDisabled      bool   `json:"weeklyDisabled,omitempty"`
 	FiveHourPercentLeft *int   `json:"fiveHourPercentLeft"`
 	FiveHourReset       string `json:"fiveHourReset"`
+	FiveHourDisabled    bool   `json:"fiveHourDisabled,omitempty"`
 	WeeklySteps         int    `json:"weeklySteps"`
 	FiveHourSteps       int    `json:"fiveHourSteps"`
 	TotalSteps          int    `json:"totalSteps"`
@@ -33,10 +35,13 @@ type GeminiQuota struct {
 }
 
 type ClaudeGptQuota struct {
+	Available           bool   `json:"available"`
 	WeeklyPercentLeft   *int   `json:"weeklyPercentLeft"`
 	WeeklyReset         string `json:"weeklyReset"`
+	WeeklyDisabled      bool   `json:"weeklyDisabled,omitempty"`
 	FiveHourPercentLeft *int   `json:"fiveHourPercentLeft"`
 	FiveHourReset       string `json:"fiveHourReset"`
+	FiveHourDisabled    bool   `json:"fiveHourDisabled,omitempty"`
 }
 
 type ModelQuotaDetail struct {
@@ -47,6 +52,8 @@ type ModelQuotaDetail struct {
 	Fraction    float64 `json:"fraction"`
 	ResetTime   string  `json:"resetTime,omitempty"`
 	ResetIn     string  `json:"resetIn"`
+	Disabled    bool    `json:"disabled,omitempty"`
+	TagTitle    string  `json:"tagTitle,omitempty"`
 }
 
 type WorkerUsage struct {
@@ -358,34 +365,10 @@ func (h *Handler) GetUsageFresh(id string, forceRefresh bool) *WorkerUsage {
 		return res
 	}
 
-	type rawQuotaInfo struct {
-		RemainingFraction float64 `json:"remainingFraction"`
-		ResetTime         string  `json:"resetTime"`
-	}
-	type rawModelInfo struct {
-		DisplayName   string       `json:"displayName"`
-		ModelProvider string       `json:"modelProvider"`
-		QuotaInfo     rawQuotaInfo `json:"quotaInfo"`
-	}
-	type fetchModelsResp struct {
-		Models map[string]rawModelInfo `json:"models"`
-	}
-	type quotaSummaryResp struct {
-		Groups []struct {
-			Buckets []struct {
-				BucketID          string  `json:"bucketId"`
-				DisplayName       string  `json:"displayName"`
-				Window            string  `json:"window"`
-				ResetTime         string  `json:"resetTime"`
-				RemainingFraction float64 `json:"remainingFraction"`
-			} `json:"buckets"`
-		} `json:"groups"`
-	}
-
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
 
-	var modelsData fetchModelsResp
+	var modelsData cloudCodeModelsResp
 	statusCode, fetchErr := callCloudCodeEndpoint(ctx, accessToken, "fetchAvailableModels", &modelsData)
 	if statusCode == http.StatusUnauthorized {
 		if refreshed := h.refreshWorkerAccessToken(id, pdir); refreshed != "" {
@@ -394,7 +377,7 @@ func (h *Handler) GetUsageFresh(id string, forceRefresh bool) *WorkerUsage {
 		}
 	}
 
-	var summaryData quotaSummaryResp
+	var summaryData cloudCodeQuotaSummaryResp
 	_, summaryErr := callCloudCodeEndpoint(ctx, accessToken, "retrieveUserQuotaSummary", &summaryData)
 
 	if fetchErr != nil && summaryErr != nil {
@@ -406,7 +389,125 @@ func (h *Handler) GetUsageFresh(id string, forceRefresh bool) *WorkerUsage {
 		return res
 	}
 
+	populateCloudCodeQuota(res, modelsData, summaryData, now)
+
+	usageCacheMu.Lock()
+	usageCache[id] = cachedUsageEntry{usage: res, expiresAt: now.Add(45 * time.Second)}
+	usageCacheMu.Unlock()
+	return res
+}
+
+type rawCloudCodeQuotaInfo struct {
+	RemainingFraction *float64 `json:"remainingFraction"`
+	ResetTime         string   `json:"resetTime"`
+}
+
+type rawCloudCodeModelInfo struct {
+	DisplayName   string                `json:"displayName"`
+	ModelProvider string                `json:"modelProvider"`
+	Disabled      bool                  `json:"disabled"`
+	TagTitle      string                `json:"tagTitle"`
+	QuotaInfo     *rawCloudCodeQuotaInfo `json:"quotaInfo"`
+}
+
+type cloudCodeModelsResp struct {
+	Models map[string]rawCloudCodeModelInfo `json:"models"`
+}
+
+type cloudCodeSummaryBucket struct {
+	BucketID          string  `json:"bucketId"`
+	DisplayName       string  `json:"displayName"`
+	Window            string  `json:"window"`
+	ResetTime         string  `json:"resetTime"`
+	Description       string  `json:"description"`
+	Disabled          bool    `json:"disabled"`
+	RemainingFraction float64 `json:"remainingFraction"`
+}
+
+type cloudCodeSummaryGroup struct {
+	DisplayName string                   `json:"displayName"`
+	Description string                   `json:"description"`
+	Buckets     []cloudCodeSummaryBucket `json:"buckets"`
+}
+
+type cloudCodeQuotaSummaryResp struct {
+	Groups []cloudCodeSummaryGroup `json:"groups"`
+}
+
+func clampPercent(frac float64) int {
+	if frac < 0 {
+		frac = 0
+	}
+	if frac > 1 {
+		frac = 1
+	}
+	return int(math.Round(frac * 100))
+}
+
+func formatModelDisplayName(id, rawDisp string) string {
+	disp := strings.TrimSpace(rawDisp)
+	if disp != "" && !(strings.HasPrefix(id, "gemini-2.5-") && strings.EqualFold(disp, "Gemini 3.5 Flash Lite")) {
+		return disp
+	}
+	clean := strings.TrimSuffix(id, "-disabled")
+	parts := strings.Split(clean, "-")
+	for i, part := range parts {
+		low := strings.ToLower(part)
+		switch low {
+		case "gpt", "oss", "ai":
+			parts[i] = strings.ToUpper(low)
+		default:
+			if strings.HasSuffix(low, "b") && len(low) > 1 && low[0] >= '0' && low[0] <= '9' {
+				parts[i] = strings.ToUpper(low)
+			} else if len(part) > 0 {
+				parts[i] = strings.ToUpper(part[:1]) + part[1:]
+			}
+		}
+	}
+	return strings.Join(parts, " ")
+}
+
+func populateCloudCodeQuota(res *WorkerUsage, modelsData cloudCodeModelsResp, summaryData cloudCodeQuotaSummaryResp, now time.Time) {
 	res.Source = "cloud_code"
+
+	has3pSummary := false
+	hasEnabled3pModel := false
+
+	for _, g := range summaryData.Groups {
+		gLow := strings.ToLower(g.DisplayName)
+		for _, b := range g.Buckets {
+			bLow := strings.ToLower(b.BucketID)
+			pct := clampPercent(b.RemainingFraction)
+			countdown := formatResetCountdown(b.ResetTime)
+			isGemini := strings.HasPrefix(bLow, "gemini") || strings.Contains(gLow, "gemini")
+			is3p := strings.HasPrefix(bLow, "3p") || strings.Contains(gLow, "claude") || strings.Contains(gLow, "gpt")
+			isWeekly := b.Window == "weekly" || strings.HasSuffix(bLow, "-weekly")
+			is5h := b.Window == "5h" || strings.HasSuffix(bLow, "-5h")
+
+			if isGemini {
+				if isWeekly {
+					res.Gemini.WeeklyPercentLeft = intPtr(pct)
+					res.Gemini.WeeklyReset = countdown
+					res.Gemini.WeeklyDisabled = b.Disabled
+				} else if is5h {
+					res.Gemini.FiveHourPercentLeft = intPtr(pct)
+					res.Gemini.FiveHourReset = countdown
+					res.Gemini.FiveHourDisabled = b.Disabled
+				}
+			} else if is3p {
+				has3pSummary = true
+				if isWeekly {
+					res.ClaudeGpt.WeeklyPercentLeft = intPtr(pct)
+					res.ClaudeGpt.WeeklyReset = countdown
+					res.ClaudeGpt.WeeklyDisabled = b.Disabled
+				} else if is5h {
+					res.ClaudeGpt.FiveHourPercentLeft = intPtr(pct)
+					res.ClaudeGpt.FiveHourReset = countdown
+					res.ClaudeGpt.FiveHourDisabled = b.Disabled
+				}
+			}
+		}
+	}
 
 	var modelDetails []ModelQuotaDetail
 	hasGeminiQuota := false
@@ -417,18 +518,6 @@ func (h *Handler) GetUsageFresh(id string, forceRefresh bool) *WorkerUsage {
 		if strings.HasPrefix(mid, "tab_") {
 			continue
 		}
-		frac := m.QuotaInfo.RemainingFraction
-		if frac < 0 {
-			frac = 0
-		}
-		if frac > 1 {
-			frac = 1
-		}
-		pct := int(math.Round(frac * 100))
-		disp := m.DisplayName
-		if disp == "" {
-			disp = mid
-		}
 		prov := "google"
 		switch m.ModelProvider {
 		case "MODEL_PROVIDER_ANTHROPIC":
@@ -436,77 +525,107 @@ func (h *Handler) GetUsageFresh(id string, forceRefresh bool) *WorkerUsage {
 		case "MODEL_PROVIDER_OPENAI":
 			prov = "openai"
 		}
+		if (prov == "anthropic" || prov == "openai") && !m.Disabled {
+			hasEnabled3pModel = true
+		}
+
+		disp := formatModelDisplayName(mid, m.DisplayName)
+		if m.Disabled {
+			tag := strings.TrimSpace(m.TagTitle)
+			resetLabel := "—"
+			if tag != "" {
+				resetLabel = tag
+			}
+			modelDetails = append(modelDetails, ModelQuotaDetail{
+				ID:          mid,
+				DisplayName: disp,
+				Provider:    prov,
+				PercentLeft: nil,
+				Fraction:    0,
+				ResetIn:     resetLabel,
+				Disabled:    true,
+				TagTitle:    tag,
+			})
+			continue
+		}
+
+		var frac float64
+		var pctPtr *int
+		resetTime := ""
+		resetIn := "—"
+		hasFrac := false
+		if m.QuotaInfo != nil {
+			resetTime = m.QuotaInfo.ResetTime
+			resetIn = formatResetCountdown(resetTime)
+			if m.QuotaInfo.RemainingFraction != nil {
+				frac = *m.QuotaInfo.RemainingFraction
+				if frac < 0 {
+					frac = 0
+				}
+				if frac > 1 {
+					frac = 1
+				}
+				pctPtr = intPtr(clampPercent(frac))
+				hasFrac = true
+			}
+		}
+
+		if (prov == "anthropic" || prov == "openai") && has3pSummary && res.ClaudeGpt.WeeklyPercentLeft != nil {
+			wPct := *res.ClaudeGpt.WeeklyPercentLeft
+			if pctPtr == nil || wPct < *pctPtr {
+				pctPtr = intPtr(wPct)
+				frac = float64(wPct) / 100.0
+				if res.ClaudeGpt.WeeklyReset != "" && res.ClaudeGpt.WeeklyReset != "—" {
+					resetIn = res.ClaudeGpt.WeeklyReset
+				}
+			}
+		}
+
 		modelDetails = append(modelDetails, ModelQuotaDetail{
 			ID:          mid,
 			DisplayName: disp,
 			Provider:    prov,
-			PercentLeft: intPtr(pct),
+			PercentLeft: pctPtr,
 			Fraction:    frac,
-			ResetTime:   m.QuotaInfo.ResetTime,
-			ResetIn:     formatResetCountdown(m.QuotaInfo.ResetTime),
+			ResetTime:   resetTime,
+			ResetIn:     resetIn,
+			TagTitle:    strings.TrimSpace(m.TagTitle),
 		})
-		if prov == "google" {
+
+		if prov == "google" && hasFrac {
 			if !hasGeminiQuota || frac < minGeminiFrac {
 				hasGeminiQuota = true
 				minGeminiFrac = frac
-				geminiResetISO = m.QuotaInfo.ResetTime
-			} else if geminiResetISO == "" && m.QuotaInfo.ResetTime != "" {
-				geminiResetISO = m.QuotaInfo.ResetTime
+				geminiResetISO = resetTime
+			} else if geminiResetISO == "" && resetTime != "" {
+				geminiResetISO = resetTime
 			}
 		}
 	}
 
 	sort.Slice(modelDetails, func(i, j int) bool {
+		if modelDetails[i].Disabled != modelDetails[j].Disabled {
+			return !modelDetails[i].Disabled
+		}
 		return modelDetails[i].ID < modelDetails[j].ID
 	})
 	res.Models = modelDetails
 
-	if hasGeminiQuota {
-		pct := int(math.Round(minGeminiFrac * 100))
+	if hasEnabled3pModel || (len(modelsData.Models) == 0 && has3pSummary) {
+		res.ClaudeGpt.Available = true
+	}
+
+	if hasGeminiQuota && res.Gemini.WeeklyPercentLeft == nil && res.Gemini.FiveHourPercentLeft == nil {
+		pct := clampPercent(minGeminiFrac)
 		countdown := formatResetCountdown(geminiResetISO)
-		res.Gemini.FiveHourPercentLeft = intPtr(pct)
-		res.Gemini.WeeklyPercentLeft = intPtr(pct)
-		if t, err := time.Parse(time.RFC3339, geminiResetISO); err == nil && time.Until(t) <= 6*time.Hour {
+		if t, err := time.Parse(time.RFC3339, geminiResetISO); err == nil && t.Sub(now) <= 6*time.Hour {
+			res.Gemini.FiveHourPercentLeft = intPtr(pct)
 			res.Gemini.FiveHourReset = countdown
-			res.Gemini.WeeklyReset = "Pool aktif"
 		} else {
+			res.Gemini.WeeklyPercentLeft = intPtr(pct)
 			res.Gemini.WeeklyReset = countdown
-			res.Gemini.FiveHourReset = "Pool aktif"
 		}
 	}
-
-	for _, g := range summaryData.Groups {
-		for _, b := range g.Buckets {
-			pct := int(math.Round(b.RemainingFraction * 100))
-			if pct < 0 {
-				pct = 0
-			}
-			if pct > 100 {
-				pct = 100
-			}
-			countdown := formatResetCountdown(b.ResetTime)
-			if b.Window == "weekly" || b.BucketID == "3p-weekly" {
-				res.ClaudeGpt.WeeklyPercentLeft = intPtr(pct)
-				if countdown != "—" {
-					res.ClaudeGpt.WeeklyReset = countdown
-				} else {
-					res.ClaudeGpt.WeeklyReset = "Mingguan"
-				}
-			} else if b.Window == "5h" || b.BucketID == "3p-5h" {
-				res.ClaudeGpt.FiveHourPercentLeft = intPtr(pct)
-				if countdown != "—" {
-					res.ClaudeGpt.FiveHourReset = countdown
-				} else {
-					res.ClaudeGpt.FiveHourReset = "5 Jam"
-				}
-			}
-		}
-	}
-
-	usageCacheMu.Lock()
-	usageCache[id] = cachedUsageEntry{usage: res, expiresAt: now.Add(45 * time.Second)}
-	usageCacheMu.Unlock()
-	return res
 }
 
 func (h *Handler) HandleUsage(w http.ResponseWriter, r *http.Request) {

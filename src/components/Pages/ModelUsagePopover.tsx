@@ -7,15 +7,15 @@ export type { ModelOption };
 
 export const AVAILABLE_MODELS: ModelOption[] = [
   {
-    id: 'gemini-4-hydrogen-xhigh',
-    name: 'Gemini 4 Hydrogen (XHigh)',
-    badge: 'XHigh',
-    badgeType: 'high'
-  },
-  {
     id: 'gemini-4-hydrogen-high',
     name: 'Gemini 4 Hydrogen (High)',
     badge: 'High',
+    badgeType: 'high'
+  },
+  {
+    id: 'gemini-4-hydrogen-xhigh',
+    name: 'Gemini 4 Hydrogen (XHigh)',
+    badge: 'XHigh',
     badgeType: 'high'
   },
   {
@@ -28,42 +28,6 @@ export const AVAILABLE_MODELS: ModelOption[] = [
     id: 'gemini-4-hydrogen-low',
     name: 'Gemini 4 Hydrogen (Low)',
     badge: 'Low',
-    badgeType: 'medium'
-  },
-  {
-    id: 'gemini-3.8-flash-high',
-    name: 'Gemini 3.8 Flash (High)',
-    badge: 'High',
-    badgeType: 'high'
-  },
-  {
-    id: 'gemini-3.8-flash-medium',
-    name: 'Gemini 3.8 Flash (Medium)',
-    badge: 'Medium',
-    badgeType: 'medium'
-  },
-  {
-    id: 'gemini-3.8-flash-low',
-    name: 'Gemini 3.8 Flash (Low)',
-    badge: 'Low',
-    badgeType: 'medium'
-  },
-  {
-    id: 'claude-sonnet-4-6',
-    name: 'Claude Sonnet 4.6 (Thinking)',
-    badge: 'Thinking',
-    badgeType: 'high'
-  },
-  {
-    id: 'claude-opus-4-6-thinking',
-    name: 'Claude Opus 4.6 (Thinking)',
-    badge: 'Thinking',
-    badgeType: 'high'
-  },
-  {
-    id: 'gpt-oss-120b-medium',
-    name: 'GPT-OSS 120B (Medium)',
-    badge: 'Medium',
     badgeType: 'medium'
   }
 ];
@@ -224,26 +188,58 @@ export const ModelUsagePopover: React.FC<ModelUsagePopoverProps> = ({
   const gemini5hText = isLoading ? '...' : gemini5hPercent !== null ? `${gemini5hPercent}%` : '—';
   const gemini5hReset = isLoading ? '...' : hasData && activeUsage?.gemini?.fiveHourReset ? activeUsage.gemini.fiveHourReset : '—';
 
+  const claudeAvailable = activeUsage?.claudeGpt?.available !== false;
   const claudeWeeklyPercent = hasData && typeof activeUsage?.claudeGpt?.weeklyPercentLeft === 'number'
     ? activeUsage.claudeGpt.weeklyPercentLeft
     : null;
   const claudeWeeklyText = isLoading ? '...' : claudeWeeklyPercent !== null ? `${claudeWeeklyPercent}%` : '—';
-  const claudeWeeklyReset = isLoading ? '...' : hasData && activeUsage?.claudeGpt?.weeklyReset ? activeUsage.claudeGpt.weeklyReset : '—';
+  const claudeWeeklyReset = isLoading
+    ? '...'
+    : !claudeAvailable && hasData
+    ? 'Paket Pro'
+    : hasData && activeUsage?.claudeGpt?.weeklyReset
+    ? activeUsage.claudeGpt.weeklyReset
+    : '—';
 
-  const claude5hPercent = hasData && typeof activeUsage?.claudeGpt?.fiveHourPercentLeft === 'number'
-    ? activeUsage.claudeGpt.fiveHourPercentLeft
-    : null;
-  const claude5hText = isLoading ? '...' : claude5hPercent !== null ? `${claude5hPercent}%` : '—';
-  const claude5hReset = isLoading ? '...' : hasData && activeUsage?.claudeGpt?.fiveHourReset ? activeUsage.claudeGpt.fiveHourReset : '—';
+  const claude5hDisabled = hasData && Boolean(activeUsage?.claudeGpt?.fiveHourDisabled);
+  const claude5hPercent =
+    hasData && !claude5hDisabled && typeof activeUsage?.claudeGpt?.fiveHourPercentLeft === 'number'
+      ? activeUsage.claudeGpt.fiveHourPercentLeft
+      : null;
+  const claude5hText = isLoading ? '...' : claude5hDisabled ? 'Terkunci' : claude5hPercent !== null ? `${claude5hPercent}%` : '—';
+  const claude5hReset = isLoading
+    ? '...'
+    : claude5hDisabled
+    ? 'Ikut weekly'
+    : !claudeAvailable && hasData
+    ? 'Paket Pro'
+    : hasData && activeUsage?.claudeGpt?.fiveHourReset
+    ? activeUsage.claudeGpt.fiveHourReset
+    : '—';
 
   const findModelQuota = (modelId: string): number | null => {
     const modelsQuota = activeUsage?.models;
-    if (!modelsQuota || modelsQuota.length === 0) return null;
-    const exact = modelsQuota.find((m) => m.id === modelId);
-    if (exact && typeof exact.percentLeft === 'number') return exact.percentLeft;
+    if (modelsQuota && modelsQuota.length > 0) {
+      const exact = modelsQuota.find((m) => m.id === modelId && !m.disabled && typeof m.percentLeft === 'number');
+      if (exact && typeof exact.percentLeft === 'number') return exact.percentLeft;
+    }
+    if (modelId.startsWith('claude-') || modelId.startsWith('gpt-')) {
+      if (activeUsage?.claudeGpt?.available === false) return null;
+      const base = modelId.split('-').slice(0, 2).join('-');
+      const m3p = modelsQuota?.find((m) => !m.disabled && m.id.startsWith(base) && typeof m.percentLeft === 'number');
+      if (m3p && typeof m3p.percentLeft === 'number') return m3p.percentLeft;
+      const vals = [claudeWeeklyPercent, claude5hPercent].filter((v): v is number => v !== null);
+      return vals.length > 0 ? Math.min(...vals) : null;
+    }
     if (modelId.startsWith('gemini-')) {
-      const g = modelsQuota.find((m) => m.provider === 'google');
-      if (g && typeof g.percentLeft === 'number') return g.percentLeft;
+      const enabledGoogle = modelsQuota?.filter((m) => m.provider === 'google' && !m.disabled && typeof m.percentLeft === 'number') || [];
+      if (enabledGoogle.length > 0) {
+        const prefixMatch = enabledGoogle.find((m) => modelId.startsWith(m.id) || m.id.startsWith(modelId.split('-').slice(0, 3).join('-')));
+        if (prefixMatch && typeof prefixMatch.percentLeft === 'number') return prefixMatch.percentLeft;
+        return enabledGoogle[0].percentLeft ?? null;
+      }
+      const gVals = [geminiWeeklyPercent, gemini5hPercent].filter((v): v is number => v !== null);
+      return gVals.length > 0 ? Math.min(...gVals) : null;
     }
     return null;
   };
@@ -384,8 +380,15 @@ export const ModelUsagePopover: React.FC<ModelUsagePopoverProps> = ({
             </div>
 
             <div className="pt-2 border-t border-[#222434]">
-              <div className="text-xs font-semibold text-zinc-200 tracking-tight mb-2 font-mono">
-                Claude / GPT
+              <div className="flex items-center justify-between mb-2">
+                <div className="text-xs font-semibold text-zinc-200 tracking-tight font-mono">
+                  Claude / GPT
+                </div>
+                {!claudeAvailable && hasData && (
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-800/80 text-zinc-400">
+                    Paket Pro
+                  </span>
+                )}
               </div>
 
               <div className="space-y-2.5">
@@ -408,7 +411,7 @@ export const ModelUsagePopover: React.FC<ModelUsagePopoverProps> = ({
                     <div className="text-[11px] text-zinc-500 mt-0.5 font-mono">{claude5hReset}</div>
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="text-xs font-semibold text-zinc-100 font-mono">
+                    <span className={`text-xs font-semibold font-mono ${claude5hDisabled ? 'text-amber-400' : 'text-zinc-100'}`}>
                       {claude5hText}
                     </span>
                     <CircularRing percent={claude5hPercent} />

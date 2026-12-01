@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { BottomSheet } from './BottomSheet.tsx';
 import { GoogleAvatar } from '../Common/GoogleAvatar.tsx';
-import type { SystemVitals, WorkerProfile, WorkerUsage } from '../../types/telemetry.ts';
-import { fetchWorkerUsage } from '../../services/api.ts';
-import { ChevronLeft, ChevronDown, RefreshCw, Bot, User, CheckCircle2 } from 'lucide-react';
+import type { ModelOption, SystemVitals, WorkerProfile, WorkerUsage } from '../../types/telemetry.ts';
+import { fetchModels, fetchWorkerUsage } from '../../services/api.ts';
+import { ChevronLeft, ChevronDown, RefreshCw } from 'lucide-react';
 
 interface UsageSheetProps {
   isOpen: boolean;
@@ -26,6 +26,7 @@ export const UsageSheet: React.FC<UsageSheetProps> = ({
   const [activeSegment, setActiveSegment] = useState<'quota' | 'system'>('quota');
   const [selectedWorkerId, setSelectedWorkerId] = useState<string>(defaultWorker);
   const [usageData, setUsageData] = useState<WorkerUsage | null>(null);
+  const [cliModels, setCliModels] = useState<ModelOption[]>([]);
   const [loadingUsage, setLoadingUsage] = useState(false);
 
   const cleanEmail = (email?: string) => (email && email !== '-' ? email : 'Belum login');
@@ -40,13 +41,14 @@ export const UsageSheet: React.FC<UsageSheetProps> = ({
   }, [initialWorkerId, workers]);
 
   const loadUsage = (id: string, refresh = false) => {
+    if (!id) return;
     setLoadingUsage(true);
-    fetchWorkerUsage(id, refresh)
-      .then((data) => {
-        setUsageData(data);
-      })
-      .catch(() => {
-        setUsageData(null);
+    Promise.allSettled([fetchWorkerUsage(id, refresh), fetchModels(refresh, id)])
+      .then(([usageRes, modelsRes]) => {
+        setUsageData(usageRes.status === 'fulfilled' ? usageRes.value : null);
+        if (modelsRes.status === 'fulfilled') {
+          setCliModels(modelsRes.value);
+        }
       })
       .finally(() => {
         setLoadingUsage(false);
@@ -127,10 +129,29 @@ export const UsageSheet: React.FC<UsageSheetProps> = ({
   const geminiFiveHourLeft = usageData?.gemini?.fiveHourPercentLeft !== undefined ? usageData.gemini.fiveHourPercentLeft : null;
   const geminiFiveHourReset = usageData?.gemini?.fiveHourReset || '—';
 
+  const claudeAvailable = usageData?.claudeGpt?.available !== false;
   const claudeWeeklyLeft = usageData?.claudeGpt?.weeklyPercentLeft !== undefined ? usageData.claudeGpt.weeklyPercentLeft : null;
-  const claudeWeeklyReset = usageData?.claudeGpt?.weeklyReset || '—';
-  const claudeFiveHourLeft = usageData?.claudeGpt?.fiveHourPercentLeft !== undefined ? usageData.claudeGpt.fiveHourPercentLeft : null;
-  const claudeFiveHourReset = usageData?.claudeGpt?.fiveHourReset || '—';
+  const claudeWeeklyReset =
+    !claudeAvailable && usageData
+      ? 'Paket Pro'
+      : usageData?.claudeGpt?.weeklyReset || '—';
+  const claudeFiveHourDisabled = Boolean(usageData?.claudeGpt?.fiveHourDisabled);
+  const claudeFiveHourLeft =
+    !claudeFiveHourDisabled && usageData?.claudeGpt?.fiveHourPercentLeft !== undefined
+      ? usageData.claudeGpt.fiveHourPercentLeft
+      : null;
+  const claudeFiveHourReset = claudeFiveHourDisabled
+    ? 'Ikut weekly (limit habis)'
+    : !claudeAvailable && usageData
+    ? 'Paket Pro'
+    : usageData?.claudeGpt?.fiveHourReset || '—';
+
+  const ringColorFor = (pct: number | null) => {
+    if (pct === null || isNaN(pct)) return '#52525b';
+    if (pct <= 25) return '#f59e0b';
+    if (pct <= 50) return '#eab308';
+    return '#10b981';
+  };
 
   return (
     <BottomSheet isOpen={isOpen} onClose={onClose}>
@@ -289,7 +310,7 @@ export const UsageSheet: React.FC<UsageSheetProps> = ({
                     <span className="text-xs font-semibold text-zinc-100 font-mono">
                       {geminiWeeklyLeft !== null ? `${geminiWeeklyLeft}%` : '—'}
                     </span>
-                    <CircularRing percent={geminiWeeklyLeft} color="#10b981" />
+                    <CircularRing percent={geminiWeeklyLeft} color={ringColorFor(geminiWeeklyLeft)} />
                   </div>
                 </div>
 
@@ -302,16 +323,23 @@ export const UsageSheet: React.FC<UsageSheetProps> = ({
                     <span className="text-xs font-semibold text-zinc-100 font-mono">
                       {geminiFiveHourLeft !== null ? `${geminiFiveHourLeft}%` : '—'}
                     </span>
-                    <CircularRing percent={geminiFiveHourLeft} color="#10b981" />
+                    <CircularRing percent={geminiFiveHourLeft} color={ringColorFor(geminiFiveHourLeft)} />
                   </div>
                 </div>
               </div>
             </div>
 
             <div className="space-y-3 pt-2 border-t border-[#1a1c26]">
-              <h3 className="text-xs font-semibold text-zinc-100 tracking-tight">
-                Claude / GPT
-              </h3>
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-semibold text-zinc-100 tracking-tight">
+                  Claude / GPT
+                </h3>
+                {usageData && !claudeAvailable && (
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-zinc-800/80 text-zinc-400 border border-zinc-700/60">
+                    Paket Pro
+                  </span>
+                )}
+              </div>
 
               <div className="space-y-3">
                 <div className="flex items-start justify-between">
@@ -323,7 +351,7 @@ export const UsageSheet: React.FC<UsageSheetProps> = ({
                     <span className="text-xs font-semibold text-zinc-100 font-mono">
                       {claudeWeeklyLeft !== null ? `${claudeWeeklyLeft}%` : '—'}
                     </span>
-                    <CircularRing percent={claudeWeeklyLeft} color="#10b981" />
+                    <CircularRing percent={claudeWeeklyLeft} color={ringColorFor(claudeWeeklyLeft)} />
                   </div>
                 </div>
 
@@ -333,32 +361,70 @@ export const UsageSheet: React.FC<UsageSheetProps> = ({
                     <div className="text-[11px] text-zinc-500 mt-0.5 font-mono">{claudeFiveHourReset}</div>
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="text-xs font-semibold text-zinc-100 font-mono">
-                      {claudeFiveHourLeft !== null ? `${claudeFiveHourLeft}%` : '—'}
+                    <span className={`text-xs font-semibold font-mono ${claudeFiveHourDisabled ? 'text-amber-400' : 'text-zinc-100'}`}>
+                      {claudeFiveHourDisabled ? 'Terkunci' : claudeFiveHourLeft !== null ? `${claudeFiveHourLeft}%` : '—'}
                     </span>
-                    <CircularRing percent={claudeFiveHourLeft} color="#10b981" />
+                    <CircularRing percent={claudeFiveHourLeft} color={ringColorFor(claudeFiveHourLeft)} />
                   </div>
                 </div>
               </div>
             </div>
 
+            {cliModels.length > 0 && (
+              <div className="space-y-2 pt-2 border-t border-[#1a1c26]">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-semibold text-zinc-100 tracking-tight">
+                    Model CLI Aktif
+                  </h3>
+                  <span className="text-[10px] font-mono text-zinc-400">
+                    {cliModels.length} varian
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {cliModels.map((cm) => (
+                    <span
+                      key={cm.id}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#12131c] border border-[#222434] text-[11px] text-zinc-200 font-mono"
+                    >
+                      <span>{cm.name}</span>
+                      <span className="text-[9px] text-blue-400 font-semibold">{cm.badge}</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {usageData?.models && usageData.models.length > 0 && (
               <div className="space-y-2 pt-2 border-t border-[#1a1c26]">
-                <h3 className="text-xs font-semibold text-zinc-100 tracking-tight">
-                  Per Model
-                </h3>
-                <div className="grid grid-cols-1 gap-1.5 max-h-40 overflow-y-auto pr-1">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-semibold text-zinc-100 tracking-tight">
+                    Kuota Per Model
+                  </h3>
+                  <span className="text-[10px] font-mono text-zinc-400">
+                    {usageData.models.filter((m) => !m.disabled).length} aktif
+                    {usageData.models.some((m) => m.disabled) ? ` • ${usageData.models.filter((m) => m.disabled).length} terkunci` : ''}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                   {usageData.models.map((m) => (
                     <div
                       key={m.id}
-                      className="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-[#12131c] border border-[#222434] text-[11px] font-mono"
+                      className={`flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-[#12131c] border border-[#222434] text-[11px] font-mono ${
+                        m.disabled ? 'opacity-55' : ''
+                      }`}
                     >
-                      <span className="text-zinc-200 truncate pr-2">{m.displayName || m.id}</span>
+                      <span className="text-zinc-200 truncate pr-2" title={m.id}>
+                        {m.displayName || m.id}
+                      </span>
                       <div className="flex items-center gap-2 shrink-0">
                         <span className="text-zinc-500">{m.resetIn}</span>
-                        <span className={`font-bold ${(m.percentLeft ?? 0) <= 25 ? 'text-amber-400' : 'text-emerald-400'}`}>
-                          {m.percentLeft !== null ? `${m.percentLeft}%` : '—'}
-                        </span>
+                        {m.disabled ? (
+                          <span className="text-[10px] text-zinc-400 font-semibold">—</span>
+                        ) : (
+                          <span className={`font-bold ${(m.percentLeft ?? 0) <= 25 ? 'text-amber-400' : 'text-emerald-400'}`}>
+                            {m.percentLeft !== null ? `${m.percentLeft}%` : '—'}
+                          </span>
+                        )}
                       </div>
                     </div>
                   ))}

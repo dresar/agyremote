@@ -221,15 +221,41 @@ export const App: React.FC = () => {
     void loadData(true);
   }, [applyWorkerPatch, loadData, selectActiveWorker]);
 
+  const isWorkerRunning = (w: WorkerProfile) =>
+    !!w.activeSession || (w.activeTasks || []).some((t) => t.name !== 'Daemon Server');
+  const activeHeaderWorker =
+    (promptingWorker?.authenticated ? promptingWorker : undefined) ||
+    (workspaceWorker?.authenticated ? workspaceWorker : undefined) ||
+    (selectedHeaderWorkerId
+      ? workers.find((w) => w.id === selectedHeaderWorkerId && w.authenticated)
+      : undefined) ||
+    workers.find((w) => w.authenticated && isWorkerRunning(w)) ||
+    workers.find((w) => w.id === 'agy01' && w.authenticated) ||
+    workers.find((w) => w.authenticated && !!w.picture) ||
+    workers.find((w) => w.authenticated);
+  const activeWorkerAvatar = activeHeaderWorker?.picture;
+  const activeWorkerEmail = activeHeaderWorker?.email;
+  const activeWorkerId = activeHeaderWorker?.id;
+
   useEffect(() => {
     if (authState !== 'open') return;
-    fetchModels().then((list) => {
-      if (list.length > 0) setModels(list);
-    }).catch(() => {});
-    fetchAgents().then((list) => {
-      if (list.length > 0) setAgents(list);
-    }).catch(() => {});
-  }, [authState]);
+    let cancelled = false;
+    fetchModels(false, activeWorkerId)
+      .then((list) => {
+        if (cancelled || list.length === 0) return;
+        setModels(list);
+        setGlobalModel((prev) => (list.some((m) => m.id === prev) ? prev : list[0].id));
+      })
+      .catch(() => {});
+    fetchAgents(activeWorkerId)
+      .then((list) => {
+        if (!cancelled && list.length > 0) setAgents(list);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [authState, activeWorkerId]);
 
   const navigateTo = (path: string) => {
     updateSlugUrl(path);
@@ -606,21 +632,6 @@ export const App: React.FC = () => {
 
   const isFullScreenChat = !!promptingWorker;
   const showBottomNav = !isFullScreenChat && isTabBarVisible;
-  const isWorkerRunning = (w: WorkerProfile) =>
-    !!w.activeSession || (w.activeTasks || []).some((t) => t.name !== 'Daemon Server');
-  const activeHeaderWorker =
-    (promptingWorker?.authenticated ? promptingWorker : undefined) ||
-    (workspaceWorker?.authenticated ? workspaceWorker : undefined) ||
-    (selectedHeaderWorkerId
-      ? workers.find((w) => w.id === selectedHeaderWorkerId && w.authenticated)
-      : undefined) ||
-    workers.find((w) => w.authenticated && isWorkerRunning(w)) ||
-    workers.find((w) => w.id === 'agy01' && w.authenticated) ||
-    workers.find((w) => w.authenticated && !!w.picture) ||
-    workers.find((w) => w.authenticated);
-  const activeWorkerAvatar = activeHeaderWorker?.picture;
-  const activeWorkerEmail = activeHeaderWorker?.email;
-  const activeWorkerId = activeHeaderWorker?.id;
 
   if (authState === 'checking') {
     return (
@@ -873,7 +884,7 @@ export const App: React.FC = () => {
           onClose={() => setIsUsageSheetOpen(false)}
           vitals={vitals}
           workers={workers}
-          initialWorkerId={promptingWorker?.id || workspaceWorker?.id || 'agy10'}
+          initialWorkerId={promptingWorker?.id || workspaceWorker?.id || activeWorkerId}
           onRefresh={() => void loadData(true)}
         />
 

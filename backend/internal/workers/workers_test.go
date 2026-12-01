@@ -639,3 +639,116 @@ func TestDynamicAvatarAndSSEStream(t *testing.T) {
 		t.Fatalf("expected connected and workers_changed SSE events, got: %s", body)
 	}
 }
+
+func TestPopulateCloudCodeQuotaWindowsAndModels(t *testing.T) {
+	now := time.Now().UTC()
+	fracLow := 0.0072
+	fracFull := 1.0
+
+	resFree := &WorkerUsage{WorkerID: "agy10", Authenticated: true}
+	modelsFree := cloudCodeModelsResp{
+		Models: map[string]rawCloudCodeModelInfo{
+			"claude-opus-5-5-disabled": {
+				DisplayName:   "Claude Opus 5.5",
+				ModelProvider: "MODEL_PROVIDER_ANTHROPIC",
+				Disabled:      true,
+				TagTitle:      "Paid Pro",
+			},
+			"gemini-2.5-flash": {
+				DisplayName:   "Gemini 3.5 Flash Lite",
+				ModelProvider: "MODEL_PROVIDER_GOOGLE",
+				QuotaInfo:     &rawCloudCodeQuotaInfo{RemainingFraction: &fracLow, ResetTime: now.Add(52 * time.Hour).Format(time.RFC3339)},
+			},
+			"gemini-4-hydrogen-sonar": {
+				DisplayName:   "",
+				ModelProvider: "MODEL_PROVIDER_GOOGLE",
+				QuotaInfo:     &rawCloudCodeQuotaInfo{RemainingFraction: &fracLow, ResetTime: now.Add(52 * time.Hour).Format(time.RFC3339)},
+			},
+		},
+	}
+	summaryFree := cloudCodeQuotaSummaryResp{
+		Groups: []cloudCodeSummaryGroup{
+			{
+				DisplayName: "Gemini Models",
+				Buckets: []cloudCodeSummaryBucket{
+					{BucketID: "gemini-weekly", Window: "weekly", ResetTime: now.Add(52 * time.Hour).Format(time.RFC3339), RemainingFraction: 0.0072},
+					{BucketID: "gemini-5h", Window: "5h", ResetTime: now.Add(5 * time.Hour).Format(time.RFC3339), RemainingFraction: 1},
+				},
+			},
+			{
+				DisplayName: "Claude and GPT models",
+				Buckets: []cloudCodeSummaryBucket{
+					{BucketID: "3p-weekly", Window: "weekly", ResetTime: now.Add(74 * time.Hour).Format(time.RFC3339), RemainingFraction: 0},
+					{BucketID: "3p-5h", Window: "5h", ResetTime: now.Add(5 * time.Hour).Format(time.RFC3339), Disabled: true, RemainingFraction: 1},
+				},
+			},
+		},
+	}
+
+	populateCloudCodeQuota(resFree, modelsFree, summaryFree, now)
+
+	if resFree.Gemini.WeeklyPercentLeft == nil || *resFree.Gemini.WeeklyPercentLeft != 1 {
+		t.Fatalf("expected gemini weekly 1%%, got %v", resFree.Gemini.WeeklyPercentLeft)
+	}
+	if resFree.Gemini.FiveHourPercentLeft == nil || *resFree.Gemini.FiveHourPercentLeft != 100 {
+		t.Fatalf("expected gemini 5h 100%%, got %v", resFree.Gemini.FiveHourPercentLeft)
+	}
+	if resFree.Gemini.FiveHourReset == "Pool aktif" || resFree.Gemini.WeeklyReset == "Pool aktif" {
+		t.Fatalf("unexpected hardcoded Pool aktif reset string: %+v", resFree.Gemini)
+	}
+	if resFree.ClaudeGpt.Available {
+		t.Fatalf("expected claudeGpt available=false when all 3p models disabled")
+	}
+	if !resFree.ClaudeGpt.FiveHourDisabled {
+		t.Fatalf("expected claudeGpt FiveHourDisabled=true when 3p-5h disabled")
+	}
+	if len(resFree.Models) != 3 {
+		t.Fatalf("expected 3 models, got %d", len(resFree.Models))
+	}
+	if resFree.Models[0].ID != "gemini-2.5-flash" || resFree.Models[0].DisplayName != "Gemini 2.5 Flash" {
+		t.Fatalf("expected disambiguated Gemini 2.5 Flash first, got %+v", resFree.Models[0])
+	}
+	if resFree.Models[1].DisplayName != "Gemini 4 Hydrogen Sonar" {
+		t.Fatalf("expected formatted fallback display name, got %+v", resFree.Models[1])
+	}
+	if !resFree.Models[2].Disabled || resFree.Models[2].PercentLeft != nil {
+		t.Fatalf("expected disabled claude sorted last with nil percent, got %+v", resFree.Models[2])
+	}
+
+	resPro := &WorkerUsage{WorkerID: "agy01", Authenticated: true}
+	modelsPro := cloudCodeModelsResp{
+		Models: map[string]rawCloudCodeModelInfo{
+			"claude-opus-5-5-high": {
+				DisplayName:   "Claude Opus 5.5 (High)",
+				ModelProvider: "MODEL_PROVIDER_ANTHROPIC",
+				QuotaInfo:     &rawCloudCodeQuotaInfo{RemainingFraction: &fracFull, ResetTime: now.Add(5 * time.Hour).Format(time.RFC3339)},
+			},
+			"gemini-3-flash": {
+				DisplayName:   "Gemini 3 Flash",
+				ModelProvider: "MODEL_PROVIDER_GOOGLE",
+				QuotaInfo:     &rawCloudCodeQuotaInfo{RemainingFraction: &fracLow, ResetTime: now.Add(2 * time.Hour).Format(time.RFC3339)},
+			},
+		},
+	}
+	summaryPro := cloudCodeQuotaSummaryResp{
+		Groups: []cloudCodeSummaryGroup{
+			{
+				DisplayName: "Claude and GPT models",
+				Buckets: []cloudCodeSummaryBucket{
+					{BucketID: "3p-weekly", Window: "weekly", ResetTime: now.Add(147 * time.Hour).Format(time.RFC3339), RemainingFraction: 0},
+					{BucketID: "3p-5h", Window: "5h", ResetTime: now.Add(4 * time.Hour).Format(time.RFC3339), Disabled: true, RemainingFraction: 0},
+				},
+			},
+		},
+	}
+	populateCloudCodeQuota(resPro, modelsPro, summaryPro, now)
+	if !resPro.ClaudeGpt.Available {
+		t.Fatalf("expected claudeGpt available=true for active pro account")
+	}
+	if resPro.Gemini.FiveHourPercentLeft == nil || *resPro.Gemini.FiveHourPercentLeft != 1 || resPro.Gemini.WeeklyPercentLeft != nil {
+		t.Fatalf("expected pro gemini fallback only on 5h window without fabricating weekly, got %+v", resPro.Gemini)
+	}
+	if resPro.Models[0].PercentLeft == nil || *resPro.Models[0].PercentLeft != 0 {
+		t.Fatalf("expected 3p weekly 0%% to cap enabled claude model quota, got %+v", resPro.Models[0])
+	}
+}

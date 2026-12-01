@@ -167,6 +167,8 @@ export interface ModelQuotaDetail {
   fraction: number;
   resetTime?: string;
   resetIn: string;
+  disabled?: boolean;
+  tagTitle?: string;
 }
 
 export interface WorkerUsage {
@@ -179,8 +181,10 @@ export interface WorkerUsage {
   gemini: {
     weeklyPercentLeft: number | null;
     weeklyReset: string;
+    weeklyDisabled?: boolean;
     fiveHourPercentLeft: number | null;
     fiveHourReset: string;
+    fiveHourDisabled?: boolean;
     weeklySteps?: number;
     fiveHourSteps?: number;
     totalSteps?: number;
@@ -189,10 +193,13 @@ export interface WorkerUsage {
     totalTokens?: number;
   };
   claudeGpt: {
+    available?: boolean;
     weeklyPercentLeft: number | null;
     weeklyReset: string;
+    weeklyDisabled?: boolean;
     fiveHourPercentLeft: number | null;
     fiveHourReset: string;
+    fiveHourDisabled?: boolean;
   };
   models?: ModelQuotaDetail[];
 }

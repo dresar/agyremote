@@ -156,4 +156,11 @@ func TestRegisterRoutes(t *testing.T) {
 	if recMod.Code != http.StatusOK {
 		t.Fatalf("expected 200 from /api/models, got %d", recMod.Code)
 	}
+
+	reqModWorker := httptest.NewRequest(http.MethodGet, "/api/models?worker=agy01", nil)
+	recModWorker := httptest.NewRecorder()
+	mux.ServeHTTP(recModWorker, reqModWorker)
+	if recModWorker.Code != http.StatusOK {
+		t.Fatalf("expected 200 from /api/models?worker=agy01, got %d", recModWorker.Code)
+	}
 }

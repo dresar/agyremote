@@ -48,8 +48,12 @@ type Handler struct {
 	profilesRoot string
 	port         int
 	mu           sync.RWMutex
-	cachedModels []ModelItem
-	modelsAt     time.Time
+	cachedModels map[string]cachedModelEntry
+}
+
+type cachedModelEntry struct {
+	models []ModelItem
+	at     time.Time
 }
 
 var (
@@ -136,7 +140,7 @@ func (h *Handler) HandleUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.mu.Lock()
-	h.modelsAt = time.Time{}
+	h.cachedModels = make(map[string]cachedModelEntry)
 	h.mu.Unlock()
 
 	ver := h.GetVersion(r.Context())
@@ -166,16 +170,10 @@ func (h *Handler) HandleChangelog(w http.ResponseWriter, r *http.Request) {
 
 func defaultModels() []ModelItem {
 	return []ModelItem{
-		{ID: "gemini-4-hydrogen-xhigh", Name: "Gemini 4 Hydrogen (XHigh)", Badge: "XHigh", BadgeType: "high", Family: "gemini-4"},
 		{ID: "gemini-4-hydrogen-high", Name: "Gemini 4 Hydrogen (High)", Badge: "High", BadgeType: "high", Family: "gemini-4"},
+		{ID: "gemini-4-hydrogen-xhigh", Name: "Gemini 4 Hydrogen (XHigh)", Badge: "XHigh", BadgeType: "high", Family: "gemini-4"},
 		{ID: "gemini-4-hydrogen-medium", Name: "Gemini 4 Hydrogen (Medium)", Badge: "Medium", BadgeType: "medium", Family: "gemini-4"},
 		{ID: "gemini-4-hydrogen-low", Name: "Gemini 4 Hydrogen (Low)", Badge: "Low", BadgeType: "medium", Family: "gemini-4"},
-		{ID: "gemini-3.8-flash-high", Name: "Gemini 3.8 Flash (High)", Badge: "High", BadgeType: "high", Family: "gemini-3.8"},
-		{ID: "gemini-3.8-flash-medium", Name: "Gemini 3.8 Flash (Medium)", Badge: "Medium", BadgeType: "medium", Family: "gemini-3.8"},
-		{ID: "gemini-3.8-flash-low", Name: "Gemini 3.8 Flash (Low)", Badge: "Low", BadgeType: "medium", Family: "gemini-3.8"},
-		{ID: "claude-sonnet-4-6", Name: "Claude Sonnet 4.6 (Thinking)", Badge: "Thinking", BadgeType: "high", Family: "claude"},
-		{ID: "claude-opus-4-6-thinking", Name: "Claude Opus 4.6 (Thinking)", Badge: "Thinking", BadgeType: "high", Family: "claude"},
-		{ID: "gpt-oss-120b-medium", Name: "GPT-OSS 120B (Medium)", Badge: "Medium", BadgeType: "medium", Family: "gpt"},
 	}
 }
 
@@ -254,14 +252,16 @@ func (h *Handler) pickEnvForWorker(workerID string) []string {
 	}
 	if entries, err := os.ReadDir(h.profilesRoot); err == nil {
 		for _, e := range entries {
-			if e.IsDir() && strings.HasPrefix(e.Name(), "agy") {
+			if strings.HasPrefix(e.Name(), "agy") {
 				pdir := filepath.Join(h.profilesRoot, e.Name())
-				tok := filepath.Join(pdir, ".gemini", "antigravity-cli", "antigravity-oauth-token")
-				if _, err := os.Stat(tok); err == nil {
-					return append(env,
-						"HOME="+pdir,
-						"GEMINI_HOME="+filepath.Join(pdir, ".gemini"),
-					)
+				if fi, err := os.Stat(pdir); err == nil && fi.IsDir() {
+					tok := filepath.Join(pdir, ".gemini", "antigravity-cli", "antigravity-oauth-token")
+					if _, err := os.Stat(tok); err == nil {
+						return append(env,
+							"HOME="+pdir,
+							"GEMINI_HOME="+filepath.Join(pdir, ".gemini"),
+						)
+					}
 				}
 			}
 		}
@@ -272,11 +272,15 @@ func (h *Handler) pickEnvForWorker(workerID string) []string {
 func (h *Handler) HandleModels(w http.ResponseWriter, r *http.Request) {
 	refresh := r.URL.Query().Get("refresh") == "1"
 	workerID := strings.TrimSpace(r.URL.Query().Get("worker"))
+	cacheKey := workerID
+	if cacheKey == "" {
+		cacheKey = "_default"
+	}
 
-	if !refresh && workerID == "" {
+	if !refresh {
 		h.mu.RLock()
-		if len(h.cachedModels) > 0 && time.Since(h.modelsAt) < 60*time.Second {
-			models := h.cachedModels
+		if entry, ok := h.cachedModels[cacheKey]; ok && len(entry.models) > 0 && time.Since(entry.at) < 60*time.Second {
+			models := entry.models
 			h.mu.RUnlock()
 			auth.WriteJSON(w, http.StatusOK, map[string]any{
 				"models": models,
@@ -296,12 +300,15 @@ func (h *Handler) HandleModels(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		parsed := parseModelsOutput(string(out))
 		if len(parsed) > 0 {
-			if workerID == "" {
-				h.mu.Lock()
-				h.cachedModels = parsed
-				h.modelsAt = time.Now()
-				h.mu.Unlock()
+			h.mu.Lock()
+			if h.cachedModels == nil {
+				h.cachedModels = make(map[string]cachedModelEntry)
 			}
+			h.cachedModels[cacheKey] = cachedModelEntry{
+				models: parsed,
+				at:     time.Now(),
+			}
+			h.mu.Unlock()
 			auth.WriteJSON(w, http.StatusOK, map[string]any{
 				"models": parsed,
 				"source": "cli",
